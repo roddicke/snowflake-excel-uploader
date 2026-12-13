@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-DATABASE = "NSONLINE"
+DATABASE = "NSDWH"
 SCHEMA = "PUBLIC"
 
 APP_TITLE = "【本社リスト検索】マスタメンテナンスツール"

@@ -16,11 +16,11 @@
 
 | マスタ | テーブル |
 |---|---|
-| 【OP2ON121】部店紐づけるマスタ | NSONLINE.PUBLIC.OP2ON121 |
-| 【OP2ON122】分類パターン別項目グループ参照制御マスタ | NSONLINE.PUBLIC.OP2ON122 |
-| 【OP2ON123】部店別参照権限管理マスタ | NSONLINE.PUBLIC.OP2ON123 |
-| 【OP2ON124】部店別項目別グループ参照制御マスタ | NSONLINE.PUBLIC.OP2ON124 |
-| 【OP2ON125】システム利用可能ユーザマスタ | NSONLINE.PUBLIC.OP2ON125 |
+| 【OP2ON121】部店紐づけるマスタ | NSDWH.PUBLIC.OP2ON121 |
+| 【OP2ON122】分類パターン別項目グループ参照制御マスタ | NSDWH.PUBLIC.OP2ON122 |
+| 【OP2ON123】部店別参照権限管理マスタ | NSDWH.PUBLIC.OP2ON123 |
+| 【OP2ON124】部店別項目別グループ参照制御マスタ | NSDWH.PUBLIC.OP2ON124 |
+| 【OP2ON125】システム利用可能ユーザマスタ | NSDWH.PUBLIC.OP2ON125 |
 
 ## 更新ログ
 

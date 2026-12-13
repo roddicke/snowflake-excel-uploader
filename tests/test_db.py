@@ -43,13 +43,13 @@ def test_replace_runs_in_transaction_and_logs():
     assert kinds == ["BEGIN", "DELETE", "INSERT", "INSERT", "COMMIT", "DROP"]
     assert s.writes[0][2]["table_type"] == "temporary"
     log_params = s.params[3]
-    assert log_params[0] == "NSONLINE.PUBLIC.OP2ON121" and log_params[3] == "TARO"
-    assert log_params[4].startswith("DELETE FROM NSONLINE.PUBLIC.OP2ON121;")
+    assert log_params[0] == "NSDWH.PUBLIC.OP2ON121" and log_params[3] == "TARO"
+    assert log_params[4].startswith("DELETE FROM NSDWH.PUBLIC.OP2ON121;")
     assert '"部店コード"' in log_params[4]
 
 
 def test_replace_rolls_back_on_error():
-    s = FakeSession(fail_on="INSERT INTO NSONLINE.PUBLIC.OP2ON121")
+    s = FakeSession(fail_on="INSERT INTO NSDWH.PUBLIC.OP2ON121")
     with pytest.raises(RuntimeError):
         db.replace_table(s, MASTERS_BY_CODE["OP2ON121"], sample_df(),
                          file_name="f.xlsx", login_user="TARO", comment=None)
