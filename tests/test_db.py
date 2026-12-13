@@ -106,3 +106,34 @@ def test_employee_table_not_in_logged_sql():
                      file_name="f.xlsx", login_user="TARO", comment=None)
     logged_sql = s.params[3][4]
     assert "OP1AT002" not in logged_sql
+
+
+class LogSession(FakeSession):
+    def sql(self, text, params=None):
+        super().sql(text, params)
+        outer = self
+
+        class R(FakeResult):
+            def to_pandas(self):
+                return pd.DataFrame({"LOG_ID": [1], "REGISTERED_AT": [pd.Timestamp("2026-12-13 06:30", tz="UTC")]})
+        outer.last_sql = text
+        return R()
+
+
+def test_fetch_logs_filters_by_date_and_target():
+    import datetime as dt
+    s = LogSession()
+    db.fetch_logs(s, dt.date(2026, 12, 1), dt.date(2026, 12, 13), "X.Y.OP2ON121")
+    assert s.params[-1] == ["2026-12-01", "2026-12-13", "X.Y.OP2ON121"]
+    assert "TARGET_TABLE = ?" in s.last_sql and "Asia/Tokyo" in s.last_sql
+    db.fetch_logs(s, dt.date(2026, 12, 1), dt.date(2026, 12, 13))
+    assert s.params[-1] == ["2026-12-01", "2026-12-13"] and "TARGET_TABLE" not in s.last_sql
+
+
+def test_logs_to_excel_handles_timezone():
+    import io as _io
+    s = LogSession()
+    logs = s.sql("x").to_pandas()
+    data = db.logs_to_excel(logs)
+    back = pd.read_excel(_io.BytesIO(data))
+    assert back.loc[0, "REGISTERED_AT"] == "2026/12/13 15:30:00"

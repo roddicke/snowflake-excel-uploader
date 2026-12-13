@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import re
 import uuid
 
@@ -47,12 +48,6 @@ def current_login_user(session, streamlit_module=None) -> str:
 
 def count_rows(session, master: Master) -> int:
     return int(session.sql(f"SELECT COUNT(*) FROM {master.table}").collect()[0][0])
-
-
-def fetch_current(session, master: Master) -> pd.DataFrame:
-    """現在のデータ (列名は Excel と同じ日本語名)。"""
-    cols = ", ".join(f"{q(c.db_name)} AS {q(c.label)}" for c in master.columns)
-    return session.sql(f"SELECT {cols} FROM {master.table}").to_pandas()
 
 
 def build_replace_sql(master: Master, temp_table: str) -> list[str]:
@@ -140,7 +135,26 @@ def replace_table(
     return len(upload)
 
 
-def fetch_logs(session, limit: int = 100) -> pd.DataFrame:
-    return session.sql(
-        f"SELECT * FROM {config.LOG_TABLE} ORDER BY REGISTERED_AT DESC LIMIT {int(limit)}"
-    ).to_pandas()
+def fetch_logs(session, date_from, date_to, target_table: str | None = None) -> pd.DataFrame:
+    """登録日 (日本時間) の期間と対象マスタで絞り込んだ更新履歴。新しい順。"""
+    sql = (
+        f"SELECT * FROM {config.LOG_TABLE} "
+        "WHERE TO_DATE(CONVERT_TIMEZONE('Asia/Tokyo', REGISTERED_AT)) BETWEEN TO_DATE(?) AND TO_DATE(?)"
+    )
+    params = [str(date_from), str(date_to)]
+    if target_table:
+        sql += " AND TARGET_TABLE = ?"
+        params.append(target_table)
+    sql += " ORDER BY REGISTERED_AT DESC"
+    return session.sql(sql, params=params).to_pandas()
+
+
+def logs_to_excel(logs: pd.DataFrame) -> bytes:
+    """更新履歴を Excel (xlsx) に変換する。タイムゾーン付き日時は日本時間の文字列にする。"""
+    out = logs.copy()
+    for col in out.columns:
+        if isinstance(out[col].dtype, pd.DatetimeTZDtype):
+            out[col] = out[col].dt.tz_convert("Asia/Tokyo").dt.strftime("%Y/%m/%d %H:%M:%S")
+    buf = io.BytesIO()
+    out.to_excel(buf, index=False, engine="openpyxl")
+    return buf.getvalue()

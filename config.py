@@ -6,7 +6,8 @@
   - "code"  : 英数字コード (例: AB, VAB01_CA2BT061)。英数字とアンダースコアのみ
   - "free"  : 自由入力 (例: 備考、部店説明)
 
-required=True：DDL で NOT NULL かつ DEFAULT なしの項目 (主キー)。空白不可。
+pk=True：DDL の主キー項目。重複チェックの対象。
+required=True：空白不可 (既定は主キーと同じ)。主キーでも空白を許可する項目は required=False。
 それ以外は DDL が NOT NULL DEFAULT '' のため、空白の場合は '' を登録する。
 max_length：DDL の VARCHAR(n)。
 """
@@ -52,6 +53,7 @@ class Column:
     kind: str            # digits / text / code / free
     max_length: int
     required: bool = False
+    pk: bool = False
 
     @property
     def name(self) -> str:
@@ -74,21 +76,22 @@ class Master:
 
     @property
     def primary_key(self) -> list[str]:
-        return [c.label for c in self.columns if c.required]
+        return [c.label for c in self.columns if c.pk]
 
 
-def C(label, db_name, kind, max_length, pk=False):
-    return Column(label, db_name, kind, max_length, required=pk)
+def C(label, db_name, kind, max_length, pk=False, required=None):
+    return Column(label, db_name, kind, max_length,
+                  required=pk if required is None else required, pk=pk)
 
 
 MASTERS: list[Master] = [
     Master("OP2ON121", "部店紐づけるマスタ", [
         C("部店コード", "BUTEN_CD", "digits", 4, pk=True),
-        C("顧客処理部店", "SHORI_BUTEN_CD", "digits", 4, pk=True),
+        C("顧客処理部店", "SHORI_BUTEN_CD", "code", 4, pk=True),  # 英字を含む値あり
     ]),
     Master("OP2ON122", "分類パターン別項目グループ参照制御マスタ", [
         C("分類パターンコード", "BNRI_PTRN_CD", "digits", 4, pk=True),
-        C("項目グループカテゴリID", "KMK_GRP_CAT_ID", "code", 8, pk=True),
+        C("項目グループカテゴリID", "KMK_GRP_CAT_ID", "code", 8, pk=True, required=False),  # 空白可 ('' で登録)
         C("参照可能フラグ", "SNSH_KN_FLG", "digits", 1),
     ]),
     Master("OP2ON123", "部店別参照権限管理マスタ", [

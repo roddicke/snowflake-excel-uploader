@@ -113,10 +113,13 @@ def validate(df: pd.DataFrame, master: Master) -> list[Issue]:
 
     if master.primary_key:
         pk = master.primary_key
-        dup_mask = df.duplicated(subset=pk, keep=False) & df[pk].notna().all(axis=1)
+        # 空白は '' として登録されるため、重複判定も '' として扱う
+        keys = df[pk].fillna("")
+        dup_mask = keys.duplicated(keep=False)
         if dup_mask.any():
-            for key, grp in df[dup_mask].groupby(pk, sort=True):
-                key_str = key if isinstance(key, str) else "/".join(map(str, key))
+            for key, grp in keys[dup_mask].groupby(pk, sort=True):
+                parts = [key] if isinstance(key, str) else list(key)
+                key_str = "/".join(p if p != "" else "(空白)" for p in map(str, parts))
                 rows = ", ".join(str(r) for r in grp.index)
                 issues.append(Issue(None, "/".join(pk), f"主キーが重複しています「{key_str}」({rows} 行目)"))
 
