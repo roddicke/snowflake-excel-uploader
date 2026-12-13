@@ -32,9 +32,19 @@ with tab_update:
     c1, c2 = st.columns([3, 1])
     with c1:
         st.write(f"対象テーブル: `{master.table}`")
-        st.write("必要な列: " + "、".join(
-            f"{c.name}{'（PK）' if c.name in master.primary_key else ''}" for c in master.columns
-        ))
+        with st.expander("Excelの列定義"):
+            st.dataframe(
+                pd.DataFrame([
+                    {"列名": c.label, "DB列名": c.db_name, "最大桁数": c.max_length,
+                     "PK（必須）": "○" if c.required else "", "入力": {
+                         "digits": "数字のみ", "text": "文字（数字のみ不可）",
+                         "code": "英数字・_", "free": "自由"}[c.kind]}
+                    for c in master.columns
+                ]),
+                hide_index=True, use_container_width=True,
+            )
+            st.caption("列名は日本語名・DB列名のどちらでも可。"
+                       + "、".join(config.SYSTEM_COLUMNS) + " は更新時に自動設定されます。")
     with c2:
         if st.button("現在のデータをExcelで取得", key=f"dl_prep_{code}"):
             cur = db.fetch_current(session, master)

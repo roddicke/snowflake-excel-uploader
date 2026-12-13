@@ -45,7 +45,9 @@ def test_replace_runs_in_transaction_and_logs():
     log_params = s.params[3]
     assert log_params[0] == "NSDWH.PUBLIC.OP2ON121" and log_params[3] == "TARO"
     assert log_params[4].startswith("DELETE FROM NSDWH.PUBLIC.OP2ON121;")
-    assert '"部店コード"' in log_params[4]
+    assert '"BUTEN_CD"' in log_params[4] and 'SYSTEM_HMS' in log_params[4]
+    up = s.writes[0][0]
+    assert list(up.columns) == ['BUTEN_CD', 'SHORI_BUTEN_CD']
 
 
 def test_replace_rolls_back_on_error():
@@ -55,3 +57,10 @@ def test_replace_rolls_back_on_error():
                          file_name="f.xlsx", login_user="TARO", comment=None)
     kinds = [x.split()[0] for x in s.sqls]
     assert "ROLLBACK" in kinds and "COMMIT" not in kinds
+
+
+def test_replace_sql_fills_blanks_and_system_columns():
+    insert = db.build_replace_sql(MASTERS_BY_CODE["OP2ON123"], "T")[1]
+    assert "COALESCE(\"BUTEN_INFO\", '')" in insert
+    for c in ["IF_JSHN_YMD", "SHORI_TAISHO_YMD", "SYSTEM_YMD", "SYSTEM_HMS", "DATA_SOURCE_ID"]:
+        assert f'"{c}"' in insert

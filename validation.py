@@ -10,7 +10,7 @@ import pandas as pd
 
 from config import Master
 
-_INT_RE = re.compile(r"^[+-]?\d+$")
+_DIGITS_RE = re.compile(r"^\d+$")
 _NUMERIC_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)$")
 _CODE_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 
@@ -47,7 +47,9 @@ def _cell_to_str(v) -> str | None:
 def read_excel(file, master: Master) -> pd.DataFrame:
     """讀取第一個工作表，第一列為標題。所有值轉為字串 (None 為空白)。"""
     raw = pd.read_excel(file, sheet_name=0, dtype=object, engine="openpyxl")
-    raw.columns = [str(c).strip() for c in raw.columns]
+    # 標題可以是日文名稱或 Snowflake 欄位名 (例: BUTEN_CD)，統一成日文名稱
+    by_db = {c.db_name.upper(): c.label for c in master.columns}
+    raw.columns = [by_db.get(str(c).strip().upper(), str(c).strip()) for c in raw.columns]
     # 去掉 pandas 為空白標題自動產生的欄位
     raw = raw.loc[:, [c for c in raw.columns if not c.startswith("Unnamed:")]]
     df = raw.apply(lambda col: col.map(_cell_to_str)).astype(object)
@@ -81,8 +83,8 @@ def validate(df: pd.DataFrame, master: Master) -> list[Issue]:
                 if col.required:
                     issues.append(Issue(row, col.name, "必填欄位為空白"))
                 continue
-            if col.kind == "number":
-                if not _INT_RE.match(v):
+            if col.kind == "digits":
+                if not _DIGITS_RE.match(v):
                     issues.append(Issue(row, col.name, f"數字欄位不可輸入文字: 「{v}」"))
             elif col.kind == "text":
                 if _NUMERIC_RE.match(v):

@@ -79,3 +79,23 @@ def test_blank_rows_skipped_and_dates_formatted():
     assert list(df.index) == [2, 4]
     assert df.loc[2, "備考"] == "2026/11/12"
     assert validate(df, m) == []
+
+
+def test_length_from_ddl():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    issues = validate(read_excel(to_xlsx([[12345, 1]], cols("OP2ON121")), m), m)
+    assert [(i.column, "最大長度 4" in i.message) for i in issues] == [("部店コード", True)]
+
+
+def test_db_column_names_accepted_as_headers():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    df = read_excel(to_xlsx([[583, 809]], ["BUTEN_CD", "shori_buten_cd"]), m)
+    assert list(df.columns) == ["部店コード", "顧客処理部店"]
+    assert validate(df, m) == []
+
+
+def test_composite_pk_duplicates():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    df = read_excel(to_xlsx([[583, 809], [583, 810], [583, 809]], cols("OP2ON121")), m)
+    issues = validate(df, m)
+    assert len(issues) == 1 and "583/809" in issues[0].message and "2, 4" in issues[0].message

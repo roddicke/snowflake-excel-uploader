@@ -38,15 +38,19 @@ def count_rows(session, master: Master) -> int:
 
 
 def fetch_current(session, master: Master) -> pd.DataFrame:
-    cols = ", ".join(q(c.name) for c in master.columns)
+    """現在のデータ (列名は Excel と同じ日本語名)。"""
+    cols = ", ".join(f"{q(c.db_name)} AS {q(c.label)}" for c in master.columns)
     return session.sql(f"SELECT {cols} FROM {master.table}").to_pandas()
 
 
 def build_replace_sql(master: Master, temp_table: str) -> list[str]:
-    cols = ", ".join(q(c.name) for c in master.columns)
+    target_cols = [q(c.db_name) for c in master.columns] + [q(c) for c in config.SYSTEM_COLUMNS]
+    # DDL は NOT NULL DEFAULT '' なので空白は '' にする
+    select_exprs = [f"COALESCE({q(c.db_name)}, '')" for c in master.columns] + list(config.SYSTEM_COLUMNS.values())
     return [
         f"DELETE FROM {master.table}",
-        f"INSERT INTO {master.table} ({cols}) SELECT {cols} FROM {temp_table}",
+        f"INSERT INTO {master.table} ({', '.join(target_cols)})\n"
+        f"SELECT {', '.join(select_exprs)}\nFROM {temp_table}",
     ]
 
 
@@ -82,7 +86,12 @@ def replace_table(
     2. 同一個 transaction 內 DELETE → INSERT ... SELECT → 寫 log
        任何一步失敗就 ROLLBACK，原本的資料不會被清掉。
     """
-    upload = df[[c.name for c in master.columns]].astype("string").reset_index(drop=True)
+    upload = (
+        df[[c.label for c in master.columns]]
+        .rename(columns={c.label: c.db_name for c in master.columns})
+        .astype("string")
+        .reset_index(drop=True)
+    )
     temp_name = f"TMP_{master.code}_{uuid.uuid4().hex[:8].upper()}"
     session.write_pandas(
         upload,
