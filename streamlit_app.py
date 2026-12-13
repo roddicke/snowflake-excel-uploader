@@ -80,7 +80,7 @@ with tab_update:
         try:
             df = read_excel(uploaded, master)
         except Exception as e:
-            st.error(f"Excelの読み込みに失敗しました: {e}")
+            st.error(f"Excelの読み込みに失敗しました: {db.safe_error(e)}")
             st.stop()
 
         issues = validate(df, master)
@@ -110,7 +110,7 @@ with tab_update:
                         comment=comment.strip() or None,
                     )
                 except Exception as e:
-                    st.error(f"更新に失敗しました（データは変更されていません）: {e}")
+                    st.error(f"更新に失敗しました（データは変更されていません）: {db.safe_error(e)}")
                 else:
                     st.success(f"{master.display_name} を {n} 件で更新しました。")
                     st.balloons()
@@ -123,4 +123,4 @@ with tab_log:
         logs = db.fetch_logs(session)
         show_table(logs)
     except Exception as e:
-        st.warning(f"更新履歴を取得できません: {e}")
+        st.warning(f"更新履歴を取得できません: {db.safe_error(e)}")

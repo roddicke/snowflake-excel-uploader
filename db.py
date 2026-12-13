@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
 import pandas as pd
@@ -13,6 +14,17 @@ from config import Master
 def q(ident: str) -> str:
     """識別子をダブルクォートで囲む (日本語列名用)。"""
     return '"' + ident.replace('"', '""') + '"'
+
+
+_HIDDEN_RE = re.compile(
+    r'[\w$"]*(?:\.[\w$"]*)*(?:' + "|".join(map(re.escape, config.HIDDEN_TABLES)) + r')"?',
+    re.IGNORECASE,
+)
+
+
+def safe_error(e: BaseException | str) -> str:
+    """画面表示用のエラーメッセージ。非表示テーブル (社員表) の名前を伏せ字にする。"""
+    return _HIDDEN_RE.sub("***", str(e))
 
 
 def current_login_user(session, streamlit_module=None) -> str:
