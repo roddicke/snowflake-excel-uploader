@@ -138,6 +138,9 @@ SYSTEM_COLUMNS: dict[str, str] = {
 
 MASTERS_BY_CODE = {m.code: m for m in MASTERS}
 
+# 画面起動時に選択されているマスタ
+DEFAULT_MASTER = "OP2ON125"
+
 # ---- 更新ログ -------------------------------------------------------------
 LOG_TABLE = _env["LOG_TABLE"]
 
