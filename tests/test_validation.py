@@ -99,3 +99,24 @@ def test_composite_pk_duplicates():
     df = read_excel(to_xlsx([[583, 809], [583, 810], [583, 809]], cols("OP2ON121")), m)
     issues = validate(df, m)
     assert len(issues) == 1 and "583/809" in issues[0].message and "2, 4" in issues[0].message
+
+
+def test_headers_with_newlines_spaces_and_halfwidth_kana():
+    m = MASTERS_BY_CODE["OP2ON125"]
+    headers = cols("OP2ON125")
+    headers[3] = "本社ﾘｽﾄ検索\n利用可能フラグ"
+    headers[4] = "CFAS 利用可能フラグ"
+    headers[5] = "OLAP　利用可能フラグ"
+    headers[7] = "最大出力\n件数区分"
+    headers[8] = "お知らせ\n登録権限"
+    row = [1055638, "森元真智", 451, 1, 1, 0, 1, 0, 1, None]
+    df = read_excel(to_xlsx([row], headers), m)
+    assert list(df.columns) == cols("OP2ON125")
+    assert validate(df, m) == []
+
+
+def test_unknown_header_shown_on_one_line():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    df = read_excel(to_xlsx([[1, 2, 3]], ["部店コード", "顧客処理部店", "その他\n列"]), m)
+    msg = validate(df, m)[0].message
+    assert "\n" not in msg and "その他 列" in msg

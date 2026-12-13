@@ -18,6 +18,11 @@ def show_table(data: pd.DataFrame) -> None:
     Snowsight の Streamlit バージョンによっては hide_index (1.23+) が使えないため、
     使えない場合はインデックスなしの DataFrame を表示する。
     """
+    # 数値に桁区切りのカンマが付かないよう、数値列は文字列にして表示する
+    data = data.copy()
+    for col in data.columns:
+        if pd.api.types.is_numeric_dtype(data[col]):
+            data[col] = data[col].map(lambda v: "" if pd.isna(v) else str(v))
     try:
         st.dataframe(data, use_container_width=True, hide_index=True)
     except TypeError:
@@ -85,7 +90,10 @@ with tab_update:
 
         issues = validate(df, master)
         st.subheader(f"プレビュー（{len(df)} 件）")
-        st.dataframe(df, use_container_width=True)
+        preview = df.copy()
+        preview.index = preview.index.astype(str)  # 行番号に桁区切りのカンマを付けない
+        preview.index.name = "行"
+        st.dataframe(preview, use_container_width=True)
 
         if issues:
             st.error(f"エラーが {len(issues)} 件あります。修正してから再度アップロードしてください。")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 from dataclasses import dataclass
 
 import pandas as pd
@@ -44,12 +45,27 @@ def _cell_to_str(v) -> str | None:
     return s if s != "" else None
 
 
+def normalize_header(name) -> str:
+    """見出し比較用の正規化: 全角/半角を統一 (NFKC)、空白・改行をすべて除去、大文字化。"""
+    s = unicodedata.normalize("NFKC", str(name))
+    return re.sub(r"\s+", "", s).upper()
+
+
+def _display_header(name) -> str:
+    """エラー表示用: 改行などの空白を 1 つの半角スペースにする。"""
+    return re.sub(r"\s+", " ", str(name)).strip()
+
+
 def read_excel(file, master: Master) -> pd.DataFrame:
     """先頭シートを読み込む (1 行目が見出し)。値はすべて文字列 (空白は None)。"""
     raw = pd.read_excel(file, sheet_name=0, dtype=object, engine="openpyxl")
     # 見出しは日本語名・DB 列名 (例: BUTEN_CD) のどちらでも可。日本語名に統一する
-    by_db = {c.db_name.upper(): c.label for c in master.columns}
-    raw.columns = [by_db.get(str(c).strip().upper(), str(c).strip()) for c in raw.columns]
+    # 空白・改行・半角カナの違いは無視して照合する
+    lookup = {}
+    for c in master.columns:
+        lookup[normalize_header(c.label)] = c.label
+        lookup[normalize_header(c.db_name)] = c.label
+    raw.columns = [lookup.get(normalize_header(c), _display_header(c)) for c in raw.columns]
     # 見出しが空白の列 (pandas が自動生成する Unnamed 列) を除外
     raw = raw.loc[:, [c for c in raw.columns if not c.startswith("Unnamed:")]]
     df = raw.apply(lambda col: col.map(_cell_to_str)).astype(object)
@@ -109,5 +125,5 @@ def validate(df: pd.DataFrame, master: Master) -> list[Issue]:
 
 def issues_to_frame(issues: list[Issue]) -> pd.DataFrame:
     return pd.DataFrame(
-        [{"行": i.row if i.row is not None else "-", "項目": i.column or "-", "内容": i.message} for i in issues]
+        [{"行": str(i.row) if i.row is not None else "-", "項目": i.column or "-", "内容": i.message} for i in issues]
     )
