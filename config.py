@@ -1,14 +1,14 @@
 """マスタ定義と各種設定 (2026/12/13 提供の DDL に準拠)。
 
-欄位型別說明 (kind)：所有業務欄位在 Snowflake 都是 VARCHAR，kind 是內容檢查規則
-  - "digits": 只能輸入數字 (例: 部店コード、フラグ、区分)。數字欄位不能輸入文字
-  - "text"  : 一般文字 (名稱等)。不可只輸入數字
-  - "code"  : 英數字代碼 (例: AB, VAB01_CA2BT061)。允許英數字與底線
-  - "free"  : 自由輸入 (例: 備考、部店説明)
+入力チェック種別 (kind)：業務項目は Snowflake 上すべて VARCHAR。kind は内容チェックのルール
+  - "digits": 数字のみ (例: 部店コード、フラグ、区分)。文字は入力不可
+  - "text"  : 一般文字 (名称など)。数字のみは入力不可
+  - "code"  : 英数字コード (例: AB, VAB01_CA2BT061)。英数字とアンダースコアのみ
+  - "free"  : 自由入力 (例: 備考、部店説明)
 
-required=True：DDL 為 NOT NULL 且沒有 DEFAULT 的欄位 (主鍵)，不可空白。
-其餘欄位 DDL 為 NOT NULL DEFAULT ''，空白時寫入 ''。
-max_length：DDL 的 VARCHAR(n)。
+required=True：DDL で NOT NULL かつ DEFAULT なしの項目 (主キー)。空白不可。
+それ以外は DDL が NOT NULL DEFAULT '' のため、空白の場合は '' を登録する。
+max_length：DDL の VARCHAR(n)。
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ ENVIRONMENTS: dict[str, dict[str, str]] = {
 }
 
 _env = ENVIRONMENTS[ENV]
-DATABASE = _env["DATABASE"]   # 5 張マスタ與暫存表的位置
+DATABASE = _env["DATABASE"]   # 5 マスタと一時テーブルの場所
 SCHEMA = _env["SCHEMA"]
 
 APP_TITLE = "【本社リスト検索】マスタメンテナンスツール"
@@ -44,8 +44,8 @@ APP_TITLE = "【本社リスト検索】マスタメンテナンスツール"
 
 @dataclass
 class Column:
-    label: str           # Excel 標題 (日文)
-    db_name: str         # Snowflake 欄位名
+    label: str           # Excel の見出し (日本語)
+    db_name: str         # Snowflake の列名
     kind: str            # digits / text / code / free
     max_length: int
     required: bool = False
@@ -135,8 +135,8 @@ MASTERS_BY_CODE = {m.code: m for m in MASTERS}
 # ---- 更新ログ -------------------------------------------------------------
 LOG_TABLE = _env["LOG_TABLE"]
 
-# ---- 操作者情報 (log 用) ----------------------------------------------------
-# Snowflake 登入帳號 -> SNOWFLAKE.ACCOUNT_USAGE.USERS (NAME / LOGIN_NAME)
+# ---- 操作者情報 (ログ用) ----------------------------------------------------
+# Snowflake ログインユーザ -> SNOWFLAKE.ACCOUNT_USAGE.USERS (NAME / LOGIN_NAME)
 # 社員の USERID    -> USERS.COMMENT
 # 氏名・部門        -> NSDWH.PUBLIC.OP1AT002 (NAME, BUTEN_MEI)
 # 注意: ACCOUNT_USAGE.USERS は反映まで最大 2 時間程度の遅延あり。
