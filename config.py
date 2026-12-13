@@ -23,7 +23,6 @@ ENVIRONMENTS: dict[str, dict[str, str]] = {
     "staging": {
         "DATABASE": "STG_NSDWH",
         "SCHEMA": "PUBLIC_20261213_TEST",
-        # TODO(確認): staging のログ表の場所 (暫定: テスト用スキーマ内)
         "LOG_TABLE": "STG_NSDWH.PUBLIC_20261213_TEST.HONSYA_AUDIT",
         # 社員表は参照のみなので本番を参照
         "EMPLOYEE_TABLE": "NSDWH.PUBLIC.OP1AT002",
