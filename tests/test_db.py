@@ -64,3 +64,11 @@ def test_replace_sql_fills_blanks_and_system_columns():
     assert "COALESCE(\"BUTEN_INFO\", '')" in insert
     for c in ["IF_JSHN_YMD", "SHORI_TAISHO_YMD", "SYSTEM_YMD", "SYSTEM_HMS", "DATA_SOURCE_ID"]:
         assert f'"{c}"' in insert
+
+
+def test_system_column_values():
+    from config import SYSTEM_COLUMNS
+    assert SYSTEM_COLUMNS["DATA_SOURCE_ID"] == "'RQA'"
+    assert "DATEADD(day, -1" in SYSTEM_COLUMNS["IF_JSHN_YMD"]
+    assert "DATEADD(day, -1" in SYSTEM_COLUMNS["SHORI_TAISHO_YMD"]
+    assert "DATEADD" not in SYSTEM_COLUMNS["SYSTEM_YMD"] and "HH24MISS" in SYSTEM_COLUMNS["SYSTEM_HMS"]

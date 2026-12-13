@@ -96,14 +96,17 @@ MASTERS: list[Master] = [
 ]
 
 # ---- 共通システム項目 (Excel には無い。更新時にアプリが設定) ------------------
-# TODO(確認): 各項目に入れる値。暫定で日付系は更新時の日本時間、DATA_SOURCE_ID は空文字。
+# SYSTEM_YMD / SYSTEM_HMS     : 更新当日の日本時間 (例: 20261210 / 153348)
+# IF_JSHN_YMD / SHORI_TAISHO_YMD: 前日の日付 (例: 20261209)
+# DATA_SOURCE_ID              : 固定 'RQA'
 _JST_NOW = "CONVERT_TIMEZONE('Asia/Tokyo', CURRENT_TIMESTAMP())"
+_JST_YESTERDAY = f"DATEADD(day, -1, {_JST_NOW})"
 SYSTEM_COLUMNS: dict[str, str] = {
-    "IF_JSHN_YMD": f"TO_NUMBER(TO_CHAR({_JST_NOW}, 'YYYYMMDD'))",
-    "SHORI_TAISHO_YMD": f"TO_NUMBER(TO_CHAR({_JST_NOW}, 'YYYYMMDD'))",
+    "IF_JSHN_YMD": f"TO_NUMBER(TO_CHAR({_JST_YESTERDAY}, 'YYYYMMDD'))",
+    "SHORI_TAISHO_YMD": f"TO_NUMBER(TO_CHAR({_JST_YESTERDAY}, 'YYYYMMDD'))",
     "SYSTEM_YMD": f"TO_NUMBER(TO_CHAR({_JST_NOW}, 'YYYYMMDD'))",
     "SYSTEM_HMS": f"TO_NUMBER(TO_CHAR({_JST_NOW}, 'HH24MISS'))",
-    "DATA_SOURCE_ID": "''",
+    "DATA_SOURCE_ID": "'RQA'",
 }
 
 MASTERS_BY_CODE = {m.code: m for m in MASTERS}
