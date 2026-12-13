@@ -137,3 +137,9 @@ def test_logs_to_excel_handles_timezone():
     data = db.logs_to_excel(logs)
     back = pd.read_excel(_io.BytesIO(data))
     assert back.loc[0, "REGISTERED_AT"] == "2026/12/13 15:30:00"
+
+
+def test_log_sql_uses_employee_columns():
+    sql = db.LOG_INSERT_SQL
+    assert "e.SEI_NAME_JP" in sql and "e.BUTEN_MEI" in sql and "e.ACCOUNT_ID" in sql
+    assert "e.NAME," not in sql

@@ -147,7 +147,7 @@ LOG_TABLE = _env["LOG_TABLE"]
 # ---- 操作者情報 (ログ用) ----------------------------------------------------
 # Snowflake ログインユーザ -> SNOWFLAKE.ACCOUNT_USAGE.USERS (NAME / LOGIN_NAME)
 # 社員の USERID    -> USERS.COMMENT
-# 氏名・部門        -> NSDWH.PUBLIC.OP1AT002 (NAME, BUTEN_MEI)
+# 氏名・部門        -> NSDWH.PUBLIC.OP1AT002 (SEI_NAME_JP, BUTEN_MEI)
 # 注意: ACCOUNT_USAGE.USERS は反映まで最大 2 時間程度の遅延あり。
 #       app owner role に SNOWFLAKE DB の IMPORTED PRIVILEGES が必要。
 SF_USERS_VIEW = "SNOWFLAKE.ACCOUNT_USAGE.USERS"
@@ -155,5 +155,5 @@ EMPLOYEE_TABLE = _env["EMPLOYEE_TABLE"]
 # 社員表は画面に表示しない (エラーメッセージ内のテーブル名も伏せ字にする)
 HIDDEN_TABLES = ["OP1AT002"]
 EMPLOYEE_ID_COL = "ACCOUNT_ID"   # USERS.COMMENT と対応
-EMPLOYEE_NAME_COL = "NAME"
+EMPLOYEE_NAME_COL = "SEI_NAME_JP"
 EMPLOYEE_DEPT_COL = "BUTEN_MEI"
