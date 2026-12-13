@@ -1,26 +1,43 @@
-# Snowflake Excel Uploader
+# 【本社リスト検索】マスタメンテナンスツール
 
 用 **Streamlit in Snowflake** 取代原本有密碼保護的 Excel VBA 上傳工具。
 
-## 目標
+## 流程
 
-原本的流程：在 Excel 裡用下拉選單選擇 5 個 Excel 檔其中之一，上傳到 Snowflake internal stage，再更新對應的 5 張資料表。
+1. 下拉選單選擇要更新的マスタ（5 選 1）
+2. 上傳 Excel（第一個工作表、第 1 列為欄位名）
+3. 預覽 + 檢查
+   - 欄位是否齊全、有無多餘欄位
+   - 必填欄位不可空白
+   - 數字欄位不可輸入文字、文字欄位不可只輸入數字、代碼只能是英數字/底線
+   - 主鍵不可重複（OP2ON123 部店コード、OP2ON125 ユーザID）
+4. 確認後「更新実行」：在同一個 transaction 中 `DELETE` → `INSERT ... SELECT`（置換）→ 寫入更新ログ。失敗會 ROLLBACK，原資料不會被清掉。
+5. 「更新履歴」分頁可看最近 100 筆 log。也可下載目前表內資料成 Excel。
 
-新的做法：
+| マスタ | テーブル |
+|---|---|
+| 【OP2ON121】部店紐づけるマスタ | NSONLINE.PUBLIC.OP2ON121 |
+| 【OP2ON122】分類パターン別項目グループ参照制御マスタ | NSONLINE.PUBLIC.OP2ON122 |
+| 【OP2ON123】部店別参照権限管理マスタ | NSONLINE.PUBLIC.OP2ON123 |
+| 【OP2ON124】部店別項目別グループ参照制御マスタ | NSONLINE.PUBLIC.OP2ON124 |
+| 【OP2ON125】システム利用可能ユーザマスタ | NSONLINE.PUBLIC.OP2ON125 |
 
-1. 使用者在 Streamlit 畫面用下拉選單選擇要更新的資料類型（5 選 1）。
-2. 上傳對應的 Excel 檔（`st.file_uploader`）。
-3. 用 `pandas` + `openpyxl` 讀取檔案，預覽資料並檢查欄位。
-4. 透過 Snowpark `session.write_pandas()` 直接寫入對應的 Snowflake 資料表（不經過 internal stage）。
+## 更新ログ
 
-## 待確認
+`sql/create_log_table.sql` 建立 log 表。每次更新寫一列：Snowflake 登入帳號、員工表的 userid / 姓名 / 部門（用登入帳號 join）、使用的 SQL、登録日、コメント。
 
-- [ ] 5 個 Excel 檔與 5 張資料表的對應關係
-- [ ] 每張表是整批覆蓋（overwrite）還是新增（append）
-- [ ] 各檔案的欄位與範例資料
+## 檔案
 
-## 技術
+- `streamlit_app.py` – 畫面
+- `config.py` – 5 張マスタ的欄位定義、log 表與員工表設定（`TODO(確認)` 為待確認項目）
+- `validation.py` – Excel 讀取與檢查（可本機測試）
+- `db.py` – 置換更新與 log
+- `environment.yml` – SiS 套件（openpyxl）
+- `tests/` – `pytest tests`
 
-- Streamlit in Snowflake
-- Snowpark for Python
-- pandas、openpyxl
+## 部署 (Snowsight)
+
+1. 執行 `sql/create_log_table.sql`
+2. Projects → Streamlit → + Streamlit App，選擇 database/schema 與 warehouse
+3. 把 `streamlit_app.py`、`config.py`、`validation.py`、`db.py`、`environment.yml` 放進 app（或用 `CREATE STREAMLIT ... FROM @stage`）
+4. app owner role 需要：5 張表的 SELECT/INSERT/DELETE、log 表 INSERT/SELECT、員工表 SELECT、schema 的 CREATE TABLE（暫存表用）

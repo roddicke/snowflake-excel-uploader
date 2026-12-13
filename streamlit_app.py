@@ -1,0 +1,103 @@
+"""【本社リスト検索】マスタメンテナンスツール (Streamlit in Snowflake)"""
+
+from __future__ import annotations
+
+import io
+
+import pandas as pd
+import streamlit as st
+from snowflake.snowpark.context import get_active_session
+
+import config
+import db
+from validation import issues_to_frame, read_excel, validate
+
+st.set_page_config(page_title=config.APP_TITLE, layout="wide")
+st.title(config.APP_TITLE)
+
+session = get_active_session()
+login_user = db.current_login_user(session, st)
+st.caption(f"ログインユーザ: {login_user}")
+
+tab_update, tab_log = st.tabs(["マスタ更新", "更新履歴"])
+
+with tab_update:
+    code = st.selectbox(
+        "更新対象マスタ",
+        options=[m.code for m in config.MASTERS],
+        format_func=lambda c: config.MASTERS_BY_CODE[c].display_name,
+    )
+    master = config.MASTERS_BY_CODE[code]
+
+    c1, c2 = st.columns([3, 1])
+    with c1:
+        st.write(f"対象テーブル: `{master.table}`")
+        st.write("必要な列: " + "、".join(
+            f"{c.name}{'（PK）' if c.name in master.primary_key else ''}" for c in master.columns
+        ))
+    with c2:
+        if st.button("現在のデータをExcelで取得", key=f"dl_prep_{code}"):
+            cur = db.fetch_current(session, master)
+            buf = io.BytesIO()
+            cur.to_excel(buf, index=False, engine="openpyxl")
+            st.download_button(
+                "ダウンロード",
+                data=buf.getvalue(),
+                file_name=f"{master.display_name}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+
+    uploaded = st.file_uploader("Excelファイルを選択（1行目は列名）", type=["xlsx"], key=f"up_{code}")
+
+    if uploaded is not None:
+        expected_prefix = f"【{master.code}】"
+        if expected_prefix not in uploaded.name:
+            st.warning(f"ファイル名に {expected_prefix} が含まれていません。対象マスタが正しいか確認してください。")
+
+        try:
+            df = read_excel(uploaded, master)
+        except Exception as e:
+            st.error(f"Excelの読み込みに失敗しました: {e}")
+            st.stop()
+
+        issues = validate(df, master)
+        st.subheader(f"プレビュー（{len(df)} 件）")
+        st.dataframe(df, use_container_width=True)
+
+        if issues:
+            st.error(f"エラーが {len(issues)} 件あります。修正してから再度アップロードしてください。")
+            st.dataframe(issues_to_frame(issues), use_container_width=True, hide_index=True)
+            st.stop()
+
+        st.success("チェックOK")
+        current = db.count_rows(session, master)
+        st.info(f"現在のデータ {current} 件をすべて削除し、アップロードした {len(df)} 件に置換します。")
+
+        comment = st.text_area("コメント（任意）", key=f"comment_{code}")
+        confirm = st.checkbox("上記内容で置換することを確認しました", key=f"confirm_{code}")
+        if st.button("更新実行", type="primary", disabled=not confirm, key=f"run_{code}"):
+            with st.spinner("更新中..."):
+                try:
+                    n = db.replace_table(
+                        session,
+                        master,
+                        df,
+                        file_name=uploaded.name,
+                        login_user=login_user,
+                        comment=comment.strip() or None,
+                    )
+                except Exception as e:
+                    st.error(f"更新に失敗しました（データは変更されていません）: {e}")
+                else:
+                    st.success(f"{master.display_name} を {n} 件で更新しました。")
+                    st.balloons()
+
+with tab_log:
+    st.subheader("更新履歴（最新100件）")
+    if st.button("再読み込み"):
+        st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
+    try:
+        logs = db.fetch_logs(session)
+        st.dataframe(logs, use_container_width=True, hide_index=True)
+    except Exception as e:
+        st.warning(f"更新履歴を取得できません: {e}")

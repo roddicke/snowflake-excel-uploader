@@ -1,0 +1,15 @@
+-- 更新ログ表 (TODO(確認): 名稱與位置)
+CREATE TABLE IF NOT EXISTS NSONLINE.PUBLIC.MASTER_MAINTENANCE_LOG (
+    LOG_ID          NUMBER AUTOINCREMENT START 1 INCREMENT 1,
+    TARGET_TABLE    VARCHAR        NOT NULL COMMENT '更新対象テーブル',
+    FILE_NAME       VARCHAR                 COMMENT 'アップロードしたファイル名',
+    ROW_COUNT       NUMBER                  COMMENT '登録件数',
+    SF_LOGIN_USER   VARCHAR        NOT NULL COMMENT 'Snowflakeログインユーザ',
+    EMP_USER_ID     VARCHAR                 COMMENT '社員表のユーザID',
+    EMP_NAME        VARCHAR                 COMMENT '社員表の氏名',
+    EMP_DEPARTMENT  VARCHAR                 COMMENT '社員表の部署',
+    SQL_STATEMENT   VARCHAR                 COMMENT '更新に使用したSQL',
+    REGISTERED_AT   TIMESTAMP_LTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP() COMMENT '登録日',
+    USER_COMMENT    VARCHAR                 COMMENT 'コメント（任意）'
+)
+COMMENT = '【本社リスト検索】マスタメンテナンスツール 更新ログ';

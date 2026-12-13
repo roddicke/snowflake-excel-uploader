@@ -1,0 +1,57 @@
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import db  # noqa: E402
+from config import MASTERS_BY_CODE  # noqa: E402
+
+
+class FakeResult:
+    def collect(self):
+        return [[0]]
+
+
+class FakeSession:
+    def __init__(self, fail_on=None):
+        self.sqls, self.params, self.writes, self.fail_on = [], [], [], fail_on
+
+    def write_pandas(self, df, name, **kw):
+        self.writes.append((df.copy(), name, kw))
+
+    def sql(self, text, params=None):
+        self.sqls.append(text.strip())
+        self.params.append(params)
+        if self.fail_on and text.strip().startswith(self.fail_on):
+            raise RuntimeError("boom")
+        return FakeResult()
+
+
+def sample_df():
+    return pd.DataFrame({"部店コード": ["583"], "顧客処理部店": ["809"]}, index=[2])
+
+
+def test_replace_runs_in_transaction_and_logs():
+    s = FakeSession()
+    n = db.replace_table(s, MASTERS_BY_CODE["OP2ON121"], sample_df(),
+                         file_name="f.xlsx", login_user="TARO", comment="test")
+    assert n == 1
+    kinds = [x.split()[0] for x in s.sqls]
+    assert kinds == ["BEGIN", "DELETE", "INSERT", "INSERT", "COMMIT", "DROP"]
+    assert s.writes[0][2]["table_type"] == "temporary"
+    log_params = s.params[3]
+    assert log_params[0] == "NSONLINE.PUBLIC.OP2ON121" and log_params[3] == "TARO"
+    assert log_params[4].startswith("DELETE FROM NSONLINE.PUBLIC.OP2ON121;")
+    assert '"部店コード"' in log_params[4]
+
+
+def test_replace_rolls_back_on_error():
+    s = FakeSession(fail_on="INSERT INTO NSONLINE.PUBLIC.OP2ON121")
+    with pytest.raises(RuntimeError):
+        db.replace_table(s, MASTERS_BY_CODE["OP2ON121"], sample_df(),
+                         file_name="f.xlsx", login_user="TARO", comment=None)
+    kinds = [x.split()[0] for x in s.sqls]
+    assert "ROLLBACK" in kinds and "COMMIT" not in kinds
