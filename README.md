@@ -24,7 +24,14 @@
 
 ## 更新ログ
 
-`sql/create_log_table.sql` 建立 log 表。每次更新寫一列：Snowflake 登入帳號、員工表的 userid / 姓名 / 部門（用登入帳號 join）、使用的 SQL、登録日、コメント。
+`sql/create_log_table.sql` 建立 log 表 `ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT`。每次更新寫一列：
+
+- Snowflake 登入帳號
+- USERID：`SNOWFLAKE.ACCOUNT_USAGE.USERS.COMMENT`
+- 姓名 / 部門：`NSDWH.PUBLIC.OP1AT002` 的 `NAME` / `BUTEN_MEI`（以 USERS.COMMENT join）
+- 使用的 SQL、登録日、コメント
+
+注意：`ACCOUNT_USAGE.USERS` 最多約有 2 小時延遲，新建立的帳號可能暫時取不到 USERID/姓名。
 
 ## 檔案
 
@@ -40,4 +47,4 @@
 1. 執行 `sql/create_log_table.sql`
 2. Projects → Streamlit → + Streamlit App，選擇 database/schema 與 warehouse
 3. 把 `streamlit_app.py`、`config.py`、`validation.py`、`db.py`、`environment.yml` 放進 app（或用 `CREATE STREAMLIT ... FROM @stage`）
-4. app owner role 需要：5 張表的 SELECT/INSERT/DELETE、log 表 INSERT/SELECT、員工表 SELECT、schema 的 CREATE TABLE（暫存表用）
+4. app owner role 需要：5 張表的 SELECT/INSERT/DELETE、log 表 INSERT/SELECT、`NSDWH.PUBLIC.OP1AT002` SELECT、SNOWFLAKE DB 的 IMPORTED PRIVILEGES、schema 的 CREATE TABLE（暫存表用）

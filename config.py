@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# TODO(確認): 原始資料寫的是 PUBLICE，推測是 PUBLIC 的筆誤
 DATABASE = "NSONLINE"
 SCHEMA = "PUBLIC"
 
@@ -108,13 +107,17 @@ MASTERS: list[Master] = [
 MASTERS_BY_CODE = {m.code: m for m in MASTERS}
 
 # ---- 更新ログ -------------------------------------------------------------
-# TODO(確認): log 表名稱與位置
-LOG_TABLE = f"{DATABASE}.{SCHEMA}.MASTER_MAINTENANCE_LOG"
+LOG_TABLE = "ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT"
 
-# ---- 員工表 (log 用) ------------------------------------------------------
-# TODO(確認): 員工表名稱、與 Snowflake 登入帳號對應的 key 欄位、各欄位名稱
-EMPLOYEE_TABLE = f"{DATABASE}.{SCHEMA}.EMPLOYEE"
-EMPLOYEE_LOGIN_KEY = "LOGIN_NAME"   # 員工表中存放 Snowflake 登入帳號的欄位
-EMPLOYEE_USERID_COL = "USER_ID"
-EMPLOYEE_NAME_COL = "USER_NAME"
-EMPLOYEE_DEPT_COL = "DEPARTMENT"
+# ---- 操作者情報 (log 用) ----------------------------------------------------
+# Snowflake 登入帳號 -> SNOWFLAKE.ACCOUNT_USAGE.USERS (NAME / LOGIN_NAME)
+# 社員の USERID    -> USERS.COMMENT
+# 氏名・部門        -> NSDWH.PUBLIC.OP1AT002 (NAME, BUTEN_MEI)
+# 注意: ACCOUNT_USAGE.USERS は反映まで最大 2 時間程度の遅延あり。
+#       app owner role に SNOWFLAKE DB の IMPORTED PRIVILEGES が必要。
+SF_USERS_VIEW = "SNOWFLAKE.ACCOUNT_USAGE.USERS"
+EMPLOYEE_TABLE = "NSDWH.PUBLIC.OP1AT002"
+# TODO(確認): OP1AT002 中與 USERS.COMMENT 對應的員工 ID 欄位名稱
+EMPLOYEE_ID_COL = "USERID"
+EMPLOYEE_NAME_COL = "NAME"
+EMPLOYEE_DEPT_COL = "BUTEN_MEI"
