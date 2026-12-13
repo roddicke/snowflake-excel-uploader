@@ -28,7 +28,7 @@
 
 - Snowflake 登入帳號
 - USERID：`SNOWFLAKE.ACCOUNT_USAGE.USERS.COMMENT`
-- 姓名 / 部門：`NSDWH.PUBLIC.OP1AT002` 的 `NAME` / `BUTEN_MEI`（以 USERS.COMMENT join）
+- 姓名 / 部門：`NSDWH.PUBLIC.OP1AT002` 的 `NAME` / `BUTEN_MEI`（`OP1AT002.ACCOUNT_ID` = `USERS.COMMENT` で join）
 - 使用的 SQL、登録日、コメント
 
 注意：`ACCOUNT_USAGE.USERS` 最多約有 2 小時延遲，新建立的帳號可能暫時取不到 USERID/姓名。
