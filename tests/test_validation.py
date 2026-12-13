@@ -146,3 +146,13 @@ def test_op2on125_user_id_allows_letters():
             for uid in ["B7940002", "Z385599K", 104965]]
     df = read_excel(to_xlsx(rows, cols("OP2ON125")), m)
     assert validate(df, m) == []
+
+
+def test_invisible_characters_count_as_blank():
+    m = MASTERS_BY_CODE["OP2ON122"]
+    rows = [[1, "　", 1], [2, " ​", 0], [3, "\xa0AB﻿", 1]]
+    df = read_excel(to_xlsx(rows, cols("OP2ON122")), m)
+    assert df.loc[2, "項目グループカテゴリID"] is None
+    assert df.loc[3, "項目グループカテゴリID"] is None
+    assert df.loc[4, "項目グループカテゴリID"] == "AB"
+    assert validate(df, m) == []

@@ -14,6 +14,8 @@ from config import Master
 _DIGITS_RE = re.compile(r"^\d+$")
 _NUMERIC_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)$")
 _CODE_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
+# 見えない文字 (ゼロ幅スペース、BOM など)。全角・半角スペース、改行、NBSP は strip() で除去される
+_INVISIBLE_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 
 
 @dataclass
@@ -41,7 +43,7 @@ def _cell_to_str(v) -> str | None:
         return v.strftime("%Y/%m/%d")
     if v is pd.NaT:
         return None
-    s = str(v).strip()
+    s = _INVISIBLE_RE.sub("", str(v)).strip()
     return s if s != "" else None
 
 
