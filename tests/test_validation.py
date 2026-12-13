@@ -156,3 +156,10 @@ def test_invisible_characters_count_as_blank():
     assert df.loc[3, "項目グループカテゴリID"] is None
     assert df.loc[4, "項目グループカテゴリID"] == "AB"
     assert validate(df, m) == []
+
+
+def test_manual_test_files_match_expectations(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "manual"))
+    import make_test_files
+    monkeypatch.setattr(make_test_files, "OUT", tmp_path)
+    assert make_test_files.main() == 0
