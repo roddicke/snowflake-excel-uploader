@@ -42,6 +42,7 @@ with tab_update:
     code = st.selectbox(
         "更新対象マスタ",
         options=[m.code for m in config.MASTERS],
+        index=[m.code for m in config.MASTERS].index(config.DEFAULT_MASTER),
         format_func=lambda c: config.MASTERS_BY_CODE[c].display_name,
     )
     master = config.MASTERS_BY_CODE[code]
