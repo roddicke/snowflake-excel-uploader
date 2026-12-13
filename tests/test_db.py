@@ -90,3 +90,19 @@ def test_stg_environment_targets():
 def test_environment_keys():
     assert set(config.ENVIRONMENTS) == {"stg", "prd"}
     assert config.ENVIRONMENTS["prd"]["DATABASE"] == "NSDWH"
+
+
+def test_safe_error_hides_employee_table():
+    msg = ("SQL compilation error: Object 'NSDWH.PUBLIC.OP1AT002' does not exist; "
+           'also "NSDWH"."PUBLIC"."OP1AT002" and op1at002')
+    out = db.safe_error(RuntimeError(msg))
+    assert "OP1AT002" not in out.upper()
+    assert "SQL compilation error" in out
+
+
+def test_employee_table_not_in_logged_sql():
+    s = FakeSession()
+    db.replace_table(s, MASTERS_BY_CODE["OP2ON121"], sample_df(),
+                     file_name="f.xlsx", login_user="TARO", comment=None)
+    logged_sql = s.params[3][4]
+    assert "OP1AT002" not in logged_sql
