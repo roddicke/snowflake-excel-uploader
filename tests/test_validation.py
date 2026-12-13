@@ -130,14 +130,11 @@ def test_op2on121_shori_buten_allows_letters():
     assert validate(df, m) == []
 
 
-def test_op2on122_category_id_may_be_blank():
+def test_op2on122_category_id_required():
     m = MASTERS_BY_CODE["OP2ON122"]
     df = read_excel(to_xlsx([[1, None, 1], [1, "AB", 0]], cols("OP2ON122")), m)
-    assert validate(df, m) == []
-    # blank counts as '' for the primary key check
-    df = read_excel(to_xlsx([[1, None, 1], [1, None, 0]], cols("OP2ON122")), m)
     issues = validate(df, m)
-    assert len(issues) == 1 and "1/(空白)" in issues[0].message
+    assert [(i.row, i.column, i.message) for i in issues] == [(2, "項目グループカテゴリID", "必須項目が空白です")]
 
 
 def test_op2on125_user_id_allows_letters():

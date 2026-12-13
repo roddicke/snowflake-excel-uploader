@@ -91,7 +91,7 @@ MASTERS: list[Master] = [
     ]),
     Master("OP2ON122", "分類パターン別項目グループ参照制御マスタ", [
         C("分類パターンコード", "BNRI_PTRN_CD", "code", 4, pk=True),
-        C("項目グループカテゴリID", "KMK_GRP_CAT_ID", "code", 8, pk=True, required=False),  # 空白可 ('' で登録)
+        C("項目グループカテゴリID", "KMK_GRP_CAT_ID", "code", 8, pk=True),
         C("参照可能フラグ", "SNSH_KN_FLG", "digits", 1),
     ]),
     Master("OP2ON123", "部店別参照権限管理マスタ", [
