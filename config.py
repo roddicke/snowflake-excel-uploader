@@ -86,20 +86,20 @@ def C(label, db_name, kind, max_length, pk=False, required=None):
 
 MASTERS: list[Master] = [
     Master("OP2ON121", "部店紐づけるマスタ", [
-        C("部店コード", "BUTEN_CD", "digits", 4, pk=True),
+        C("部店コード", "BUTEN_CD", "code", 4, pk=True),
         C("顧客処理部店", "SHORI_BUTEN_CD", "code", 4, pk=True),  # 英字を含む値あり
     ]),
     Master("OP2ON122", "分類パターン別項目グループ参照制御マスタ", [
-        C("分類パターンコード", "BNRI_PTRN_CD", "digits", 4, pk=True),
+        C("分類パターンコード", "BNRI_PTRN_CD", "code", 4, pk=True),
         C("項目グループカテゴリID", "KMK_GRP_CAT_ID", "code", 8, pk=True, required=False),  # 空白可 ('' で登録)
         C("参照可能フラグ", "SNSH_KN_FLG", "digits", 1),
     ]),
     Master("OP2ON123", "部店別参照権限管理マスタ", [
-        C("部店コード", "BUTEN_CD", "digits", 4, pk=True),
+        C("部店コード", "BUTEN_CD", "code", 4, pk=True),
         C("部店名", "BUTEN_MEI", "text", 64),
         C("部店説明", "BUTEN_INFO", "free", 512),
         C("営業店区分", "EIGYTN_KBN", "digits", 1),
-        C("分類パターンコード", "BNRI_PTRN_CD", "digits", 4),
+        C("分類パターンコード", "BNRI_PTRN_CD", "code", 4),
         C("分類パターン名称", "BNRI_PTRN_MEI", "text", 64),
     ]),
     Master("OP2ON124", "部店別項目別グループ参照制御マスタ", [
@@ -111,7 +111,7 @@ MASTERS: list[Master] = [
     Master("OP2ON125", "システム利用可能ユーザマスタ", [
         C("ユーザID", "UID", "code", 10, pk=True),  # 英字を含む値あり (例: B7940002, Z385599K)
         C("ユーザ名称", "UID_MEI", "text", 64),
-        C("部店番号", "BUTEN_CD", "digits", 4),
+        C("部店番号", "BUTEN_CD", "code", 4),
         C("本社リスト検索利用可能フラグ", "SKSK_RYKN_FLG", "digits", 1),
         C("CFAS利用可能フラグ", "CFAS_RYKN_FLG", "digits", 1),
         C("OLAP利用可能フラグ", "OLAP_RYKN_FLG", "digits", 1),

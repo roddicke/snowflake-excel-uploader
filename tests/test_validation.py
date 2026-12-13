@@ -48,10 +48,12 @@ def test_duplicate_pk_detected_with_row_numbers():
 
 def test_type_checks():
     m = MASTERS_BY_CODE["OP2ON123"]
-    rows = [["ABC", "123", None, 1, 1, "本社管理"]]
+    rows = [["A04", "123", None, "X", "B1", "本社管理"]]
     issues = validate(read_excel(to_xlsx(rows, cols("OP2ON123")), m), m)
     msgs = {(i.column, i.message.split(":")[0]) for i in issues}
-    assert ("部店コード", "数字項目に文字は入力できません") in msgs
+    assert ("営業店区分", "数字項目に文字は入力できません") in msgs
+    # 部店コード / 分類パターンコード accept letters
+    assert all(i.column not in ("部店コード", "分類パターンコード") for i in issues)
     assert ("部店名", "文字項目に数字のみは入力できません") in msgs
     # 部店説明 is optional
     assert all(i.column != "部店説明" for i in issues)
