@@ -2,6 +2,8 @@ name: app_environment
 channels:
   - snowflake
 dependencies:
+  # st.file_uploader は SiS では Streamlit 1.26.0 以上が必要 (既定の 1.22.0 では使用不可)
+  - streamlit=1.39.0
   - openpyxl
   - pandas
   - snowflake-snowpark-python

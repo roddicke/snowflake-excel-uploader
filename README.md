@@ -40,7 +40,7 @@
 - `config.py` – 5 張マスタ的欄位定義、log 表與員工表設定（`TODO(確認)` 為待確認項目）
 - `validation.py` – Excel 讀取與檢查（可本機測試）
 - `db.py` – 置換更新與 log
-- `environment.yml` – SiS 套件（openpyxl）
+- `environment.yml` – SiS 套件（Streamlit 固定 1.39.0、openpyxl）
 - `tests/` – `pytest tests`
 
 ## 部署 (Snowsight)
