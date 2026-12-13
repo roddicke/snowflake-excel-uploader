@@ -1,0 +1,101 @@
+import io
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from config import MASTERS_BY_CODE  # noqa: E402
+from validation import read_excel, validate  # noqa: E402
+
+
+def to_xlsx(rows, columns):
+    buf = io.BytesIO()
+    pd.DataFrame(rows, columns=columns).to_excel(buf, index=False)
+    buf.seek(0)
+    return buf
+
+
+def cols(code):
+    return [c.name for c in MASTERS_BY_CODE[code].columns]
+
+
+def test_sample_data_passes_all_masters():
+    samples = {
+        "OP2ON121": [[583, 809]],
+        "OP2ON122": [[1, "AB", 1], [10, "AC", 0]],
+        "OP2ON123": [[104, "商品企画部", "本社管理", 1, 1, "本社管理"],
+                     [305, "マーケディング部", "本社特例", 1, 3, "本社特例"]],
+        "OP2ON124": [["AB", "VAB01_CA2BT061", 1, "BUTEN_CD"]],
+        "OP2ON125": [[1055638, "森元真智", 451, 1, 1, 0, 1, 0, 1, "11/12/2026"]],
+    }
+    for code, rows in samples.items():
+        m = MASTERS_BY_CODE[code]
+        df = read_excel(to_xlsx(rows, cols(code)), m)
+        assert validate(df, m) == [], code
+        assert len(df) == len(rows)
+
+
+def test_duplicate_pk_detected_with_row_numbers():
+    m = MASTERS_BY_CODE["OP2ON125"]
+    row = [1055638, "森元真智", 451, 1, 1, 0, 1, 0, 1, None]
+    df = read_excel(to_xlsx([row, row], cols("OP2ON125")), m)
+    issues = validate(df, m)
+    assert len(issues) == 1
+    assert "主鍵重複" in issues[0].message and "2, 3" in issues[0].message
+
+
+def test_type_checks():
+    m = MASTERS_BY_CODE["OP2ON123"]
+    rows = [["ABC", "123", None, 1, 1, "本社管理"]]
+    issues = validate(read_excel(to_xlsx(rows, cols("OP2ON123")), m), m)
+    msgs = {(i.column, i.message.split(":")[0]) for i in issues}
+    assert ("部店コード", "數字欄位不可輸入文字") in msgs
+    assert ("部店名", "文字欄位不可只輸入數字") in msgs
+    # 部店説明 is optional
+    assert all(i.column != "部店説明" for i in issues)
+
+
+def test_required_and_decimal():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    issues = validate(read_excel(to_xlsx([[None, 1.5]], cols("OP2ON121")), m), m)
+    assert {i.column for i in issues} == {"部店コード", "顧客処理部店"}
+
+
+def test_missing_and_extra_columns():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    issues = validate(read_excel(to_xlsx([[1, 2]], ["部店コード", "その他"]), m), m)
+    assert any("缺少欄位" in i.message for i in issues)
+    assert any("多餘的欄位" in i.message for i in issues)
+
+
+def test_blank_rows_skipped_and_dates_formatted():
+    m = MASTERS_BY_CODE["OP2ON125"]
+    rows = [[1, "山田", 451, 1, 1, 0, 1, 0, 1, pd.Timestamp("2026-11-12")],
+            [None] * 10,
+            [2, "田中", 451, 1, 1, 0, 1, 0, 1, None]]
+    df = read_excel(to_xlsx(rows, cols("OP2ON125")), m)
+    assert list(df.index) == [2, 4]
+    assert df.loc[2, "備考"] == "2026/11/12"
+    assert validate(df, m) == []
+
+
+def test_length_from_ddl():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    issues = validate(read_excel(to_xlsx([[12345, 1]], cols("OP2ON121")), m), m)
+    assert [(i.column, "最大長度 4" in i.message) for i in issues] == [("部店コード", True)]
+
+
+def test_db_column_names_accepted_as_headers():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    df = read_excel(to_xlsx([[583, 809]], ["BUTEN_CD", "shori_buten_cd"]), m)
+    assert list(df.columns) == ["部店コード", "顧客処理部店"]
+    assert validate(df, m) == []
+
+
+def test_composite_pk_duplicates():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    df = read_excel(to_xlsx([[583, 809], [583, 810], [583, 809]], cols("OP2ON121")), m)
+    issues = validate(df, m)
+    assert len(issues) == 1 and "583/809" in issues[0].message and "2, 4" in issues[0].message
