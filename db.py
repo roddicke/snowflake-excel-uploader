@@ -1,4 +1,4 @@
-"""Snowflake 相關處理：目前資料取得、置換更新、更新ログ。"""
+"""Snowflake 関連処理：現在データ取得、置換更新、更新ログ。"""
 
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ from config import Master
 
 
 def q(ident: str) -> str:
-    """以雙引號包住識別字 (日文欄位名需要)。"""
+    """識別子をダブルクォートで囲む (日本語列名用)。"""
     return '"' + ident.replace('"', '""') + '"'
 
 
 def current_login_user(session, streamlit_module=None) -> str:
-    """取得操作者的 Snowflake 登入帳號。
+    """操作者の Snowflake ログインユーザを取得する。
 
-    Streamlit in Snowflake 以 owner's rights 執行，所以優先使用 st.user /
-    st.experimental_user 取得「看 app 的人」，取不到才使用 CURRENT_USER()。
+    Streamlit in Snowflake は owner's rights で実行されるため、st.user /
+    st.experimental_user で「アプリを開いている人」を優先し、取得できない場合のみ CURRENT_USER() を使う。
     """
     if streamlit_module is not None:
         for attr in ("user", "experimental_user"):
@@ -80,11 +80,11 @@ def replace_table(
     login_user: str,
     comment: str | None,
 ) -> int:
-    """上傳資料置換整張表，並寫入更新ログ。成功時回傳寫入筆數。
+    """アップロードデータでテーブル全体を置換し、更新ログを登録する。成功時は登録件数を返す。
 
-    1. write_pandas 寫入暫存表 (TEMPORARY，session 結束自動刪除)
-    2. 同一個 transaction 內 DELETE → INSERT ... SELECT → 寫 log
-       任何一步失敗就 ROLLBACK，原本的資料不會被清掉。
+    1. write_pandas で一時テーブル (TEMPORARY、セッション終了時に自動削除) に書き込む
+    2. 同一トランザクション内で DELETE → INSERT ... SELECT → ログ登録
+       いずれかが失敗した場合は ROLLBACK し、元のデータは削除されない。
     """
     upload = (
         df[[c.label for c in master.columns]]

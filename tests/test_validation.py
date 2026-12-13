@@ -43,7 +43,7 @@ def test_duplicate_pk_detected_with_row_numbers():
     df = read_excel(to_xlsx([row, row], cols("OP2ON125")), m)
     issues = validate(df, m)
     assert len(issues) == 1
-    assert "主鍵重複" in issues[0].message and "2, 3" in issues[0].message
+    assert "主キーが重複しています" in issues[0].message and "2, 3" in issues[0].message
 
 
 def test_type_checks():
@@ -51,8 +51,8 @@ def test_type_checks():
     rows = [["ABC", "123", None, 1, 1, "本社管理"]]
     issues = validate(read_excel(to_xlsx(rows, cols("OP2ON123")), m), m)
     msgs = {(i.column, i.message.split(":")[0]) for i in issues}
-    assert ("部店コード", "數字欄位不可輸入文字") in msgs
-    assert ("部店名", "文字欄位不可只輸入數字") in msgs
+    assert ("部店コード", "数字項目に文字は入力できません") in msgs
+    assert ("部店名", "文字項目に数字のみは入力できません") in msgs
     # 部店説明 is optional
     assert all(i.column != "部店説明" for i in issues)
 
@@ -66,8 +66,8 @@ def test_required_and_decimal():
 def test_missing_and_extra_columns():
     m = MASTERS_BY_CODE["OP2ON121"]
     issues = validate(read_excel(to_xlsx([[1, 2]], ["部店コード", "その他"]), m), m)
-    assert any("缺少欄位" in i.message for i in issues)
-    assert any("多餘的欄位" in i.message for i in issues)
+    assert any("列が不足しています" in i.message for i in issues)
+    assert any("不要な列があります" in i.message for i in issues)
 
 
 def test_blank_rows_skipped_and_dates_formatted():
@@ -84,7 +84,7 @@ def test_blank_rows_skipped_and_dates_formatted():
 def test_length_from_ddl():
     m = MASTERS_BY_CODE["OP2ON121"]
     issues = validate(read_excel(to_xlsx([[12345, 1]], cols("OP2ON121")), m), m)
-    assert [(i.column, "最大長度 4" in i.message) for i in issues] == [("部店コード", True)]
+    assert [(i.column, "最大桁数 4" in i.message) for i in issues] == [("部店コード", True)]
 
 
 def test_db_column_names_accepted_as_headers():

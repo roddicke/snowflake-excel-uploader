@@ -75,8 +75,8 @@ def test_system_column_values():
     assert "DATEADD" not in SYSTEM_COLUMNS["SYSTEM_YMD"] and "HH24MISS" in SYSTEM_COLUMNS["SYSTEM_HMS"]
 
 
-def test_staging_environment_targets():
-    assert config.ENV == "staging"
+def test_stg_environment_targets():
+    assert config.ENV == "stg"
     assert MASTERS_BY_CODE["OP2ON125"].table == "STG_NSDWH.PUBLIC_20261213_TEST.OP2ON125"
     assert config.LOG_TABLE.startswith("STG_NSDWH.PUBLIC_20261213_TEST.")
     s = FakeSession()
@@ -85,3 +85,8 @@ def test_staging_environment_targets():
     kw = s.writes[0][2]
     assert (kw["database"], kw["schema"]) == ("STG_NSDWH", "PUBLIC_20261213_TEST")
     assert all("NSDWH.PUBLIC.OP2ON" not in x for x in s.sqls)
+
+
+def test_environment_keys():
+    assert set(config.ENVIRONMENTS) == {"stg", "prd"}
+    assert config.ENVIRONMENTS["prd"]["DATABASE"] == "NSDWH"

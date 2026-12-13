@@ -12,13 +12,25 @@ import config
 import db
 from validation import issues_to_frame, read_excel, validate
 
+def show_table(data: pd.DataFrame) -> None:
+    """st.dataframe の互換ラッパー。
+
+    Snowsight の Streamlit バージョンによっては hide_index (1.23+) が使えないため、
+    使えない場合はインデックスなしの DataFrame を表示する。
+    """
+    try:
+        st.dataframe(data, use_container_width=True, hide_index=True)
+    except TypeError:
+        st.dataframe(data.reset_index(drop=True), use_container_width=True)
+
+
 st.set_page_config(page_title=config.APP_TITLE, layout="wide")
 st.title(config.APP_TITLE)
 
 session = get_active_session()
 login_user = db.current_login_user(session, st)
 st.caption(f"ログインユーザ: {login_user}")
-if config.ENV != "production":
+if config.ENV != "prd":
     st.warning(f"⚠️ {config.ENV} 環境: 更新先は {config.DATABASE}.{config.SCHEMA} です（本番ではありません）")
 
 tab_update, tab_log = st.tabs(["マスタ更新", "更新履歴"])
@@ -35,7 +47,7 @@ with tab_update:
     with c1:
         st.write(f"対象テーブル: `{master.table}`")
         with st.expander("Excelの列定義"):
-            st.dataframe(
+            show_table(
                 pd.DataFrame([
                     {"列名": c.label, "DB列名": c.db_name, "最大桁数": c.max_length,
                      "PK（必須）": "○" if c.required else "", "入力": {
@@ -43,7 +55,6 @@ with tab_update:
                          "code": "英数字・_", "free": "自由"}[c.kind]}
                     for c in master.columns
                 ]),
-                hide_index=True, use_container_width=True,
             )
             st.caption("列名は日本語名・DB列名のどちらでも可。"
                        + "、".join(config.SYSTEM_COLUMNS) + " は更新時に自動設定されます。")
@@ -78,7 +89,7 @@ with tab_update:
 
         if issues:
             st.error(f"エラーが {len(issues)} 件あります。修正してから再度アップロードしてください。")
-            st.dataframe(issues_to_frame(issues), use_container_width=True, hide_index=True)
+            show_table(issues_to_frame(issues))
             st.stop()
 
         st.success("チェックOK")
@@ -110,6 +121,6 @@ with tab_log:
         st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
     try:
         logs = db.fetch_logs(session)
-        st.dataframe(logs, use_container_width=True, hide_index=True)
+        show_table(logs)
     except Exception as e:
         st.warning(f"更新履歴を取得できません: {e}")
