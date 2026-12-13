@@ -136,3 +136,11 @@ def test_op2on122_category_id_may_be_blank():
     df = read_excel(to_xlsx([[1, None, 1], [1, None, 0]], cols("OP2ON122")), m)
     issues = validate(df, m)
     assert len(issues) == 1 and "1/(空白)" in issues[0].message
+
+
+def test_op2on125_user_id_allows_letters():
+    m = MASTERS_BY_CODE["OP2ON125"]
+    rows = [[uid, "井上(KD)", 385, 0, 0, 0, 0, 0, 0, None]
+            for uid in ["B7940002", "Z385599K", 104965]]
+    df = read_excel(to_xlsx(rows, cols("OP2ON125")), m)
+    assert validate(df, m) == []

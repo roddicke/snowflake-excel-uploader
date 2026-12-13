@@ -109,7 +109,7 @@ MASTERS: list[Master] = [
         C("カラム物理名", "CLM_BTSR_MEI", "code", 30),
     ]),
     Master("OP2ON125", "システム利用可能ユーザマスタ", [
-        C("ユーザID", "UID", "digits", 10, pk=True),
+        C("ユーザID", "UID", "code", 10, pk=True),  # 英字を含む値あり (例: B7940002, Z385599K)
         C("ユーザ名称", "UID_MEI", "text", 64),
         C("部店番号", "BUTEN_CD", "digits", 4),
         C("本社リスト検索利用可能フラグ", "SKSK_RYKN_FLG", "digits", 1),
