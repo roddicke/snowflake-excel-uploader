@@ -51,7 +51,7 @@ with tab_update:
         show_table(
             pd.DataFrame([
                 {"列名": c.label, "DB列名": c.db_name, "最大桁数": c.max_length,
-                 "PK（必須）": "○" if c.required else "", "入力": {
+                 "PK": "○" if c.pk else "", "必須": "○" if c.required else "", "入力": {
                      "digits": "数字のみ", "text": "文字（数字のみ不可）",
                      "code": "英数字・_", "free": "自由"}[c.kind]}
                 for c in master.columns

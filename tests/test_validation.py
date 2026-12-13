@@ -120,3 +120,19 @@ def test_unknown_header_shown_on_one_line():
     df = read_excel(to_xlsx([[1, 2, 3]], ["部店コード", "顧客処理部店", "その他\n列"]), m)
     msg = validate(df, m)[0].message
     assert "\n" not in msg and "その他 列" in msg
+
+
+def test_op2on121_shori_buten_allows_letters():
+    m = MASTERS_BY_CODE["OP2ON121"]
+    df = read_excel(to_xlsx([[583, "A09"], [583, "809"]], cols("OP2ON121")), m)
+    assert validate(df, m) == []
+
+
+def test_op2on122_category_id_may_be_blank():
+    m = MASTERS_BY_CODE["OP2ON122"]
+    df = read_excel(to_xlsx([[1, None, 1], [1, "AB", 0]], cols("OP2ON122")), m)
+    assert validate(df, m) == []
+    # blank counts as '' for the primary key check
+    df = read_excel(to_xlsx([[1, None, 1], [1, None, 0]], cols("OP2ON122")), m)
+    issues = validate(df, m)
+    assert len(issues) == 1 and "1/(空白)" in issues[0].message
