@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import config  # noqa: E402
 import db  # noqa: E402
 from config import MASTERS_BY_CODE  # noqa: E402
 
@@ -43,15 +44,15 @@ def test_replace_runs_in_transaction_and_logs():
     assert kinds == ["BEGIN", "DELETE", "INSERT", "INSERT", "COMMIT", "DROP"]
     assert s.writes[0][2]["table_type"] == "temporary"
     log_params = s.params[3]
-    assert log_params[0] == "NSDWH.PUBLIC.OP2ON121" and log_params[3] == "TARO"
-    assert log_params[4].startswith("DELETE FROM NSDWH.PUBLIC.OP2ON121;")
+    assert log_params[0] == f"{config.DATABASE}.{config.SCHEMA}.OP2ON121" and log_params[3] == "TARO"
+    assert log_params[4].startswith(f"DELETE FROM {config.DATABASE}.{config.SCHEMA}.OP2ON121;")
     assert '"BUTEN_CD"' in log_params[4] and 'SYSTEM_HMS' in log_params[4]
     up = s.writes[0][0]
     assert list(up.columns) == ['BUTEN_CD', 'SHORI_BUTEN_CD']
 
 
 def test_replace_rolls_back_on_error():
-    s = FakeSession(fail_on="INSERT INTO NSDWH.PUBLIC.OP2ON121")
+    s = FakeSession(fail_on=f"INSERT INTO {config.DATABASE}.{config.SCHEMA}.OP2ON121")
     with pytest.raises(RuntimeError):
         db.replace_table(s, MASTERS_BY_CODE["OP2ON121"], sample_df(),
                          file_name="f.xlsx", login_user="TARO", comment=None)
@@ -72,3 +73,15 @@ def test_system_column_values():
     assert "DATEADD(day, -1" in SYSTEM_COLUMNS["IF_JSHN_YMD"]
     assert "DATEADD(day, -1" in SYSTEM_COLUMNS["SHORI_TAISHO_YMD"]
     assert "DATEADD" not in SYSTEM_COLUMNS["SYSTEM_YMD"] and "HH24MISS" in SYSTEM_COLUMNS["SYSTEM_HMS"]
+
+
+def test_staging_environment_targets():
+    assert config.ENV == "staging"
+    assert MASTERS_BY_CODE["OP2ON125"].table == "STG_NSDWH.PUBLIC_20261213_TEST.OP2ON125"
+    assert config.LOG_TABLE.startswith("STG_NSDWH.PUBLIC_20261213_TEST.")
+    s = FakeSession()
+    db.replace_table(s, MASTERS_BY_CODE["OP2ON121"], sample_df(),
+                     file_name="f.xlsx", login_user="TARO", comment=None)
+    kw = s.writes[0][2]
+    assert (kw["database"], kw["schema"]) == ("STG_NSDWH", "PUBLIC_20261213_TEST")
+    assert all("NSDWH.PUBLIC.OP2ON" not in x for x in s.sqls)

@@ -18,6 +18,8 @@ st.title(config.APP_TITLE)
 session = get_active_session()
 login_user = db.current_login_user(session, st)
 st.caption(f"ログインユーザ: {login_user}")
+if config.ENV != "production":
+    st.warning(f"⚠️ {config.ENV} 環境: 更新先は {config.DATABASE}.{config.SCHEMA} です（本番ではありません）")
 
 tab_update, tab_log = st.tabs(["マスタ更新", "更新履歴"])
 

@@ -15,8 +15,30 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-DATABASE = "NSDWH"
-SCHEMA = "PUBLIC"
+# ---- 環境切替 -----------------------------------------------------------------
+# 本番へ切り替えるときは ENV = "production" に変更するだけ。
+ENV = "staging"
+
+ENVIRONMENTS: dict[str, dict[str, str]] = {
+    "staging": {
+        "DATABASE": "STG_NSDWH",
+        "SCHEMA": "PUBLIC_20261213_TEST",
+        # TODO(確認): staging のログ表の場所 (暫定: テスト用スキーマ内)
+        "LOG_TABLE": "STG_NSDWH.PUBLIC_20261213_TEST.HONSYA_AUDIT",
+        # 社員表は参照のみなので本番を参照
+        "EMPLOYEE_TABLE": "NSDWH.PUBLIC.OP1AT002",
+    },
+    "production": {
+        "DATABASE": "NSDWH",
+        "SCHEMA": "PUBLIC",
+        "LOG_TABLE": "ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT",
+        "EMPLOYEE_TABLE": "NSDWH.PUBLIC.OP1AT002",
+    },
+}
+
+_env = ENVIRONMENTS[ENV]
+DATABASE = _env["DATABASE"]   # 5 張マスタ與暫存表的位置
+SCHEMA = _env["SCHEMA"]
 
 APP_TITLE = "【本社リスト検索】マスタメンテナンスツール"
 
@@ -112,7 +134,7 @@ SYSTEM_COLUMNS: dict[str, str] = {
 MASTERS_BY_CODE = {m.code: m for m in MASTERS}
 
 # ---- 更新ログ -------------------------------------------------------------
-LOG_TABLE = "ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT"
+LOG_TABLE = _env["LOG_TABLE"]
 
 # ---- 操作者情報 (log 用) ----------------------------------------------------
 # Snowflake 登入帳號 -> SNOWFLAKE.ACCOUNT_USAGE.USERS (NAME / LOGIN_NAME)
@@ -121,7 +143,7 @@ LOG_TABLE = "ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT"
 # 注意: ACCOUNT_USAGE.USERS は反映まで最大 2 時間程度の遅延あり。
 #       app owner role に SNOWFLAKE DB の IMPORTED PRIVILEGES が必要。
 SF_USERS_VIEW = "SNOWFLAKE.ACCOUNT_USAGE.USERS"
-EMPLOYEE_TABLE = "NSDWH.PUBLIC.OP1AT002"
+EMPLOYEE_TABLE = _env["EMPLOYEE_TABLE"]
 EMPLOYEE_ID_COL = "ACCOUNT_ID"   # USERS.COMMENT と対応
 EMPLOYEE_NAME_COL = "NAME"
 EMPLOYEE_DEPT_COL = "BUTEN_MEI"

@@ -49,3 +49,14 @@
 2. Projects → Streamlit → + Streamlit App，選擇 database/schema 與 warehouse
 3. 把 `streamlit_app.py`、`config.py`、`validation.py`、`db.py`、`environment.yml` 放進 app（或用 `CREATE STREAMLIT ... FROM @stage`）
 4. app owner role 需要：5 張表的 SELECT/INSERT/DELETE、log 表 INSERT/SELECT、`NSDWH.PUBLIC.OP1AT002` SELECT、SNOWFLAKE DB 的 IMPORTED PRIVILEGES、schema 的 CREATE TABLE（暫存表用）
+
+## 環境切換 (staging / 本番)
+
+`config.py` 最上面的一行：
+
+```python
+ENV = "staging"      # 測試：STG_NSDWH.PUBLIC_20261213_TEST.OP2ON12x
+ENV = "production"   # 本番：NSDWH.PUBLIC.OP2ON12x
+```
+
+各環境的 database / schema / log 表 / 員工表 在 `ENVIRONMENTS` 中設定，暫存表也會建在同一個 schema。staging 時畫面上方會顯示黃色警告。staging 的準備 SQL：`sql/setup_staging.sql`（從本番 CLONE 5 張表）。
