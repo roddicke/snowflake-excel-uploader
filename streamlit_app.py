@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import io
-
 import pandas as pd
 import streamlit as st
 from snowflake.snowpark.context import get_active_session
@@ -48,32 +46,19 @@ with tab_update:
     )
     master = config.MASTERS_BY_CODE[code]
 
-    c1, c2 = st.columns([3, 1])
-    with c1:
-        st.write(f"対象テーブル: `{master.table}`")
-        with st.expander("Excelの列定義"):
-            show_table(
-                pd.DataFrame([
-                    {"列名": c.label, "DB列名": c.db_name, "最大桁数": c.max_length,
-                     "PK（必須）": "○" if c.required else "", "入力": {
-                         "digits": "数字のみ", "text": "文字（数字のみ不可）",
-                         "code": "英数字・_", "free": "自由"}[c.kind]}
-                    for c in master.columns
-                ]),
-            )
-            st.caption("列名は日本語名・DB列名のどちらでも可。"
-                       + "、".join(config.SYSTEM_COLUMNS) + " は更新時に自動設定されます。")
-    with c2:
-        if st.button("現在のデータをExcelで取得", key=f"dl_prep_{code}"):
-            cur = db.fetch_current(session, master)
-            buf = io.BytesIO()
-            cur.to_excel(buf, index=False, engine="openpyxl")
-            st.download_button(
-                "ダウンロード",
-                data=buf.getvalue(),
-                file_name=f"{master.display_name}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
+    st.write(f"対象テーブル: `{master.table}`")
+    with st.expander("Excelの列定義"):
+        show_table(
+            pd.DataFrame([
+                {"列名": c.label, "DB列名": c.db_name, "最大桁数": c.max_length,
+                 "PK（必須）": "○" if c.required else "", "入力": {
+                     "digits": "数字のみ", "text": "文字（数字のみ不可）",
+                     "code": "英数字・_", "free": "自由"}[c.kind]}
+                for c in master.columns
+            ]),
+        )
+        st.caption("列名は日本語名・DB列名のどちらでも可。"
+                   + "、".join(config.SYSTEM_COLUMNS) + " は更新時に自動設定されます。")
 
     uploaded = st.file_uploader("Excelファイルを選択（1行目は列名）", type=["xlsx"], key=f"up_{code}")
 
@@ -124,11 +109,37 @@ with tab_update:
                     st.balloons()
 
 with tab_log:
-    st.subheader("更新履歴（最新100件）")
+    st.subheader("更新履歴")
+    today = (pd.Timestamp.now(tz="Asia/Tokyo")).date()
+    f1, f2, f3 = st.columns([1, 1, 2])
+    with f1:
+        date_from = st.date_input("登録日（から）", value=today - pd.Timedelta(days=30))
+    with f2:
+        date_to = st.date_input("登録日（まで）", value=today)
+    with f3:
+        target = st.selectbox(
+            "対象マスタ",
+            options=["（すべて）"] + [m.code for m in config.MASTERS],
+            format_func=lambda c: c if c == "（すべて）" else config.MASTERS_BY_CODE[c].display_name,
+        )
     if st.button("再読み込み"):
         st.rerun() if hasattr(st, "rerun") else st.experimental_rerun()
     try:
-        logs = db.fetch_logs(session)
-        show_table(logs)
+        logs = db.fetch_logs(
+            session,
+            date_from=date_from,
+            date_to=date_to,
+            target_table=None if target == "（すべて）" else config.MASTERS_BY_CODE[target].table,
+        )
     except Exception as e:
         st.warning(f"更新履歴を取得できません: {db.safe_error(e)}")
+    else:
+        st.caption(f"{len(logs)} 件")
+        show_table(logs)
+        st.download_button(
+            "更新履歴をExcelでダウンロード",
+            data=db.logs_to_excel(logs),
+            file_name=f"更新履歴_{date_from:%Y%m%d}-{date_to:%Y%m%d}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            disabled=logs.empty,
+        )
