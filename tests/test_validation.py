@@ -163,3 +163,11 @@ def test_manual_test_files_match_expectations(tmp_path, monkeypatch):
     import make_test_files
     monkeypatch.setattr(make_test_files, "OUT", tmp_path)
     assert make_test_files.main() == 0
+
+
+def test_na_like_strings_are_kept_as_values():
+    m = MASTERS_BY_CODE["OP2ON122"]
+    rows = [[1, "NA", 1], [2, "NULL", 0], [3, "N/A", 1], [4, None, 1]]
+    df = read_excel(to_xlsx(rows, cols("OP2ON122")), m)
+    assert df["項目グループカテゴリID"].tolist() == ["NA", "NULL", "N/A", None]
+    assert len(df) == 4
