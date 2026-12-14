@@ -58,6 +58,6 @@
 | 切換方向 | 設定 |
 |---|---|
 | stg → prd（上線） | `ENV = "prd"` → `NSDWH.PUBLIC.OP2ON12x` |
-| prd → stg（回到測試） | `ENV = "stg"` → `STG_NSDWH.PUBLIC_20261213_TEST.OP2ON12x` |
+| prd → stg（回到測試） | `ENV = "stg"` → `STG_NSDWH.PUBLIC_HONSYATEST.OP2ON12x` |
 
 各環境的 database / schema / log 表 / 員工表 在 `ENVIRONMENTS` 中設定，暫存表也會建在同一個 schema。stg 時畫面上方會顯示黃色警告。stg 的準備 SQL：`sql/setup_stg.sql`（從 prd CLONE 5 張表）。
