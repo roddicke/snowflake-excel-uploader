@@ -60,7 +60,8 @@ def _display_header(name) -> str:
 
 def read_excel(file, master: Master) -> pd.DataFrame:
     """先頭シートを読み込む (1 行目が見出し)。値はすべて文字列 (空白は None)。"""
-    raw = pd.read_excel(file, sheet_name=0, dtype=object, engine="openpyxl")
+    # keep_default_na=False: "NA" "NULL" "N/A" などの文字列を空白 (NaN) と解釈させない
+    raw = pd.read_excel(file, sheet_name=0, dtype=object, engine="openpyxl", keep_default_na=False)
     # 見出しは日本語名・DB 列名 (例: BUTEN_CD) のどちらでも可。日本語名に統一する
     # 空白・改行・半角カナの違いは無視して照合する
     lookup = {}
