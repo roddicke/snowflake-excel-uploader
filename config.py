@@ -26,8 +26,8 @@ ENV = "stg"
 ENVIRONMENTS: dict[str, dict[str, str]] = {
     "stg": {
         "DATABASE": "STG_NSDWH",
-        "SCHEMA": "PUBLIC_20261213_TEST",
-        "LOG_TABLE": "STG_NSDWH.PUBLIC_20261213_TEST.HONSYA_AUDIT",
+        "SCHEMA": "PUBLIC_HONSYATEST",
+        "LOG_TABLE": "STG_NSDWH.PUBLIC_HONSYATEST.HONSYA_AUDIT",
         # 社員表は参照のみなので本番を参照
         "EMPLOYEE_TABLE": "NSDWH.PUBLIC.OP1AT002",
     },
