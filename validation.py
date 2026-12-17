@@ -114,6 +114,18 @@ def validate(df: pd.DataFrame, master: Master) -> list[Issue]:
             if col.max_length and len(v) > col.max_length:
                 issues.append(Issue(row, col.name, f"最大桁数 {col.max_length} を超えています: 「{v}」"))
 
+    for cond_col, cond_val, dep_cols, required_val in master.dependent_rules:
+        for row, v in df[cond_col].items():
+            if v != cond_val:
+                continue
+            for dep in dep_cols:
+                dv = df.at[row, dep]
+                if dv is not None and dv != required_val:
+                    issues.append(Issue(
+                        row, dep,
+                        f"{cond_col}が{cond_val}の場合、{dep}も{required_val}にしてください: 「{dv}」",
+                    ))
+
     if master.primary_key:
         pk = master.primary_key
         # 空白は '' として登録されるため、重複判定も '' として扱う

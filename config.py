@@ -65,6 +65,9 @@ class Master:
     code: str
     label: str
     columns: list[Column]
+    # 項目間チェック: (条件列, 条件値, [連動列...], 連動列に必要な値)
+    #   条件列 == 条件値 の行では、連動列もすべて必要な値でなければならない
+    dependent_rules: list[tuple[str, str, list[str], str]] = field(default_factory=list)
 
     @property
     def table(self) -> str:
@@ -119,6 +122,11 @@ MASTERS: list[Master] = [
         C("最大出力件数区分", "MAX_OUT_CNT_KBN", "digits", 1),
         C("お知らせ登録権限", "OSRS_TRK_KNGN", "digits", 1),
         C("備考", "BIKO", "free", 512),
+    ], dependent_rules=[
+        # 本社リスト検索利用可能フラグが 0 の場合、後続の 0/1 項目もすべて 0
+        ("本社リスト検索利用可能フラグ", "0",
+         ["CFAS利用可能フラグ", "OLAP利用可能フラグ", "アップロードツール利用可能フラグ",
+          "最大出力件数区分", "お知らせ登録権限"], "0"),
     ]),
 ]
 
