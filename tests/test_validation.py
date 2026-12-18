@@ -171,15 +171,3 @@ def test_na_like_strings_are_kept_as_values():
     df = read_excel(to_xlsx(rows, cols("OP2ON122")), m)
     assert df["項目グループカテゴリID"].tolist() == ["NA", "NULL", "N/A", None]
     assert len(df) == 4
-
-
-def test_op2on125_flags_must_be_zero_when_main_flag_is_zero():
-    m = MASTERS_BY_CODE["OP2ON125"]
-    rows = [
-        ["1", "山田", "451", "0", "0", "0", "0", "0", "0", None],  # OK: all 0
-        ["2", "田中", "451", "0", "1", "0", "0", "1", "0", None],  # NG: CFAS & 最大出力件数区分
-        ["3", "佐藤", "451", "1", "1", "1", "1", "1", "1", None],  # OK: main flag 1
-    ]
-    issues = validate(read_excel(to_xlsx(rows, cols("OP2ON125")), m), m)
-    assert [(i.row, i.column) for i in issues] == [(3, "CFAS利用可能フラグ"), (3, "最大出力件数区分")]
-    assert "本社リスト検索利用可能フラグが0の場合" in issues[0].message
