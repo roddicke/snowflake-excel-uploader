@@ -11,7 +11,6 @@
    - 必填欄位不可空白
    - 數字欄位不可輸入文字、文字欄位不可只輸入數字、代碼只能是英數字/底線
    - 主鍵不可重複（OP2ON123 部店コード、OP2ON125 ユーザID）
-   - OP2ON125：本社リスト検索利用可能フラグ為 0 時，CFAS・OLAP・アップロードツール利用可能フラグ、最大出力件数区分、お知らせ登録権限 也必須為 0
 4. 共通システム項目（IF_JSHN_YMD、SHORI_TAISHO_YMD、SYSTEM_YMD、SYSTEM_HMS、DATA_SOURCE_ID）由 app 自動設定（`config.SYSTEM_COLUMNS`：SYSTEM_YMD/HMS = 更新當下日本時間，IF_JSHN_YMD/SHORI_TAISHO_YMD = 前一天，DATA_SOURCE_ID = RQA），非 PK 的空白欄位寫入 `''`。
 5. 確認後「更新実行」：在同一個 transaction 中 `DELETE` → `INSERT ... SELECT`（置換）→ 寫入更新ログ。失敗會 ROLLBACK，原資料不會被清掉。
 6. 「更新履歴」分頁可依登録日期間（預設最近 30 天）與對象マスタ篩選 log，並下載成 Excel。
