@@ -42,6 +42,7 @@
 - `db.py` – 置換更新與 log
 - `environment.yml` – SiS 套件（Streamlit 固定 1.39.0、openpyxl）
 - `tests/` – `pytest tests`；`tests/manual/` 為上線前手動測試用 Excel（`docs/test_cases.md`）
+- `excel/` – Excel（VBA）版，見 [excel/README.md](excel/README.md)
 - `sql/compare_stg_prd.sql` – stg 與 prd 的マスタ比對（唯讀）
 
 ## 部署 (Snowsight)
