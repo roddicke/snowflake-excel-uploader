@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import datetime
 import io
 import sys
 import zipfile
@@ -96,6 +97,8 @@ CONNECTION = [
     ("ROLE", "", "空欄の場合はユーザの既定ロール（大文字・小文字を区別）"),
     ("WAREHOUSE", "", "空欄の場合はユーザの既定ウェアハウス（大文字・小文字を区別）"),
 ]
+KEY_EXPIRY = "KEY_EXPIRY"
+WARN_DAYS = 7
 LOCATIONS = [
     ("DATABASE", "5 マスタと作業表のデータベース"),
     ("SCHEMA", "5 マスタと作業表のスキーマ"),
@@ -136,6 +139,7 @@ def build_workbook(path: str | Path, overrides: dict[str, str] | None = None,
         "date": {"bg_color": "#FFF9E5", "border": 1, "border_color": "#BFBFBF", "num_format": "yyyy/mm/dd",
                  "align": "left"},
         "banner": {"bold": True, "font_color": "#7F6000"},
+        "warn": {"bold": True, "font_color": "#C00000"},
         "center": {"align": "center"},
     }.items()}
     ws = {}
@@ -168,6 +172,17 @@ def _banner(ws, f) -> None:
               f"&{_pick('DATABASE')}&\".\"&{_pick('SCHEMA')}", f["banner"], "")
 
 
+def _expiry_warning(ws, f) -> None:
+    """アクセスキーの有効期限が近い、または過ぎたときだけ表示する。"""
+    expiry = _pick(KEY_EXPIRY)
+    ws.write_formula(
+        "B3", f'=IF(N({expiry})=0,"",IF({expiry}<TODAY(),'
+              f'"⚠ アクセスキーの有効期限（"&TEXT({expiry},"yyyy/mm/dd")&"）が過ぎています。管理者に連絡してください。",'
+              f'IF({expiry}-TODAY()<={WARN_DAYS},'
+              f'"⚠ アクセスキーの有効期限は "&TEXT({expiry},"yyyy/mm/dd")&" です。管理者に連絡してください。","")))',
+        f["warn"], "")
+
+
 def _master_list() -> str:
     return f"='列定義'!$K$2:$K${1 + len(config.MASTERS)}"
 
@@ -180,6 +195,7 @@ def _main_sheet(ws, f) -> None:
     ws.write("B1", config.APP_TITLE, f["title"])
     ws.set_row(0, 30)
     _banner(ws, f)
+    _expiry_warning(ws, f)
     ws.write("B4", "更新対象マスタ", f["label"])
     ws.merge_range("C4:D4", config.MASTERS_BY_CODE[config.DEFAULT_MASTER].display_name, f["input"])
     ws.data_validation("C4", {"validate": "list", "source": _master_list()})
@@ -246,6 +262,14 @@ def _config_sheet(ws, f) -> None:
         ws.write_row(r, 1, [default, default], f["input"])
         ws.write(r, 3, note, f["note"])
         r += 1
+    ws.write(r, 0, KEY_EXPIRY, f["cell"])
+    for col in (1, 2):
+        ws.write_blank(r, col, None, f["date"])
+        ws.data_validation(r, col, r, col, {
+            "validate": "date", "criteria": ">=", "value": datetime.date(2020, 1, 1),
+            "error_title": "日付", "error_message": "日付を入力してください（例: 2027/12/27）"})
+    ws.write(r, 3, f"アクセスキーの有効期限（手入力）。{WARN_DAYS} 日前から「マスタ更新」に警告を表示。空欄なら表示しない", f["note"])
+    r += 1
     for key, note in LOCATIONS:
         ws.write(r, 0, key, f["cell"])
         ws.write_row(r, 1, [config.ENVIRONMENTS[e][key] for e in ("stg", "prd")], f["input"])

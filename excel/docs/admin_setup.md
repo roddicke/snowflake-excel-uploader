@@ -55,12 +55,12 @@ ALTER USER <SERVICE_USER> ADD PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
 - network policy 是「允許從哪些 IP 位址登入」的清單，要包含公司電腦的對外 IP。用 `SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT;` 可確認帳戶層級是否已設定。
 - 建立 PAT 需要該 user 的 OWNERSHIP 或 `MODIFY PROGRAMMATIC AUTHENTICATION METHODS` 權限。
 
-每年到期的 7 天以前更新（舊 PAT 的保留時間不能超過它剩下的期限），把新的 `.txt` 交給所有人，請每個人按「アクセスキー登録」：
+每年到期前更新。先把 Excel「設定」的 `KEY_EXPIRY` 改成新的到期日，再把**新的 Excel 和 `.txt` 一起**交給所有人，請每個人按「アクセスキー登録」。到期日存在 Excel 檔裡，繼續用舊的 Excel 會一直顯示警告。
 
 ```sql
 SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER <SERVICE_USER>;   -- 確認期限
 ALTER USER <SERVICE_USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
-  EXPIRE_ROTATED_TOKEN_AFTER_HOURS = 168;                        -- 舊的 PAT 再保留 7 天，讓大家有時間更換
+  EXPIRE_ROTATED_TOKEN_AFTER_HOURS = 72;                         -- 舊的 PAT 再保留 3 天。不能超過舊 PAT 剩下的時數
 ```
 
 有人離開 team、電腦遺失或 PAT 外流時，因為是共用的，要換掉整個 PAT，所有人都需重新登録：
@@ -80,6 +80,7 @@ ALTER USER <SERVICE_USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
    | SERVER | `<帳戶識別碼>.snowflakecomputing.com` |
    | ROLE | 上面建立的 role（區分大小寫，一般為大寫） |
    | WAREHOUSE | 同上 |
+   | KEY_EXPIRY | PAT 的到期日，手動輸入（例：2027/12/27）。到期 7 天前起，「マスタ更新」會顯示警告；過期後也會顯示。空白則不警告 |
 
 3. 按「接続テスト」。第一次會要求選擇アクセスキー的 `.txt`。全部顯示 OK 才算完成。
 4. 用測試檔在 stg 實際更新一次，確認「更新履歴」。

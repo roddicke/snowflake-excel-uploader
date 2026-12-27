@@ -292,6 +292,20 @@ def test_large_file_is_split(workbook, key):
 
 
 @needs_libreoffice
+def test_key_expiry_warning(workbook):
+    def shown(days, env="stg", col="B"):
+        value = "" if days is None else (dt.date.today() + dt.timedelta(days=days)).isoformat()
+        return [["set", "設定", "B3", env], ["set", "設定", "B9", ""], ["set", "設定", "C9", ""],
+                ["date", "設定", f"{col}9", value], ["get", "マスタ更新", "B3"]]
+    cases = [(None,), (8,), (7,), (0,), (-1,), (-1, "prd", "C"), (-1, "prd", "B")]
+    out = run(workbook, [s for c in cases for s in shown(*c)])[4::5]
+    assert out[0] == out[1] == out[6] == ""
+    limit = (dt.date.today() + dt.timedelta(days=7)).strftime("%Y/%m/%d")
+    assert limit in out[2] and "過ぎて" not in out[2] and "過ぎて" not in out[3] and out[3]
+    assert "過ぎています" in out[4] and "過ぎています" in out[5]
+
+
+@needs_libreoffice
 def test_history_and_connection_test(workbook, key):
     out = run(workbook, setup_steps(key) + [
         ["call", "modUI.FetchHistory"], *[["get", "更新履歴", c] for c in ("C6", "B11", "B12", "D11", "E11", "G11", "J11", "L11")],
@@ -323,7 +337,7 @@ def test_sheets_shown_to_users(tmp_path):
     wb = openpyxl.load_workbook(path)
     assert [ws.title for ws in wb.worksheets if ws.sheet_state == "visible"] == ["マスタ更新", "プレビュー", "更新履歴"]
     assert {ws.sheet_state for ws in wb.worksheets} == {"visible", "veryHidden"}
-    assert [wb["設定"].cell(r, c).value for r in (6, 7, 8) for c in (2, 3)] == [None] * 6   # 接続情報は配布元に含めない
+    assert [wb["設定"].cell(r, c).value for r in (6, 7, 8, 9) for c in (2, 3)] == [None] * 8   # 接続情報は配布元に含めない
     for ws in wb.worksheets:
         for row in ws.iter_rows(values_only=True):
             assert not any("OP1AT002" in str(v) for v in row)

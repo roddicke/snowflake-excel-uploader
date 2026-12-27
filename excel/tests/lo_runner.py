@@ -48,6 +48,10 @@ def main():
             elif cmd == "set":
                 doc.Sheets.getByName(args[0]).getCellRangeByName(args[1]).String = args[2]
                 out.append(None)
+            elif cmd == "date":
+                if args[2]:
+                    doc.Sheets.getByName(args[0]).getCellRangeByName(args[1]).Formula = args[2]
+                out.append(None)
         doc.close(True)
         json.dump(out, sys.stdout)
     finally:
