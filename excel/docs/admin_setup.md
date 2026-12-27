@@ -31,35 +31,45 @@ GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO ROLE <ROLE>;
 
 工具畫面不會顯示員工表，但持有此 role 的人用其他方式連線時可以查詢它。
 
-## 2. 建立 PAT
+## 2. 建立共用的 service user 與 PAT
 
-**建議每人一個 PAT。** 更新ログ的操作者取自 `CURRENT_USER()`，姓名用該帳號的 `COMMENT` 對應員工表。多人共用一個 service user 時，log 無法分辨是誰更新的，姓名與部門也會是空白。
+整個 team 共用一個 service user 和一個 PAT。因此更新ログ的登入帳號都是這個 service user，**無法分辨是誰更新的**，姓名與部門為空白。需要記錄時，請操作者寫在「コメント」。
 
 ```sql
-GRANT ROLE <ROLE> TO USER <USER>;
+CREATE USER IF NOT EXISTS <SERVICE_USER>
+  TYPE = SERVICE
+  DEFAULT_ROLE = <ROLE>
+  DEFAULT_WAREHOUSE = <WAREHOUSE>;
+GRANT ROLE <ROLE> TO USER <SERVICE_USER>;
 
-ALTER USER <USER> ADD PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
+-- service user 必須先適用 network policy，才能建立 PAT。帳戶層級已有設定時不需要這行
+ALTER USER <SERVICE_USER> SET NETWORK_POLICY = <NETWORK_POLICY>;
+
+ALTER USER <SERVICE_USER> ADD PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
   ROLE_RESTRICTION = '<ROLE>'
   DAYS_TO_EXPIRY = 365
   COMMENT = 'マスタメンテナンスツール';
 ```
 
-- 結果中的 `token_secret` 只會顯示這一次。存成 `.txt`（只放 token 一行）交給本人。
+- 不要設定 service user 的 `COMMENT`。工具會用它對應員工表的 ID。
+- 結果中的 `token_secret` 只會顯示這一次。存成 `.txt`（只放 token 一行）交給 team 成員。
 - **有效期限預設是 15 天，必須指定 `DAYS_TO_EXPIRY = 365`。** 365 天是預設上限，公司的 authentication policy 可能設得更短。
-- 使用者必須適用 network policy，否則 PAT 無法用於登入（service user 連建立都不行）。公司電腦的對外 IP 要在允許範圍內。
-- 替別人建立 PAT，需要該 user 的 OWNERSHIP 或 `MODIFY PROGRAMMATIC AUTHENTICATION METHODS` 權限。
+- network policy 要允許公司電腦的對外 IP。
+- 建立 PAT 需要該 user 的 OWNERSHIP 或 `MODIFY PROGRAMMATIC AUTHENTICATION METHODS` 權限。
 
-每年到期前更新，再請本人按「アクセスキー登録」：
+每年到期前更新，把新的 `.txt` 交給所有人，請每個人按「アクセスキー登録」：
 
 ```sql
-SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER <USER>;   -- 確認期限
-ALTER USER <USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG;
+SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER <SERVICE_USER>;   -- 確認期限
+ALTER USER <SERVICE_USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
+  EXPIRE_ROTATED_TOKEN_AFTER_HOURS = 168;                        -- 舊的 PAT 再保留 7 天，讓大家有時間更換
 ```
 
-人員異動或電腦遺失時立即停用：
+有人離開 team、電腦遺失或 PAT 外流時，因為是共用的，要換掉整個 PAT，所有人都需重新登録：
 
 ```sql
-ALTER USER <USER> REMOVE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG;
+ALTER USER <SERVICE_USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
+  EXPIRE_ROTATED_TOKEN_AFTER_HOURS = 0;                          -- 舊的 PAT 立即失效
 ```
 
 ## 3. 設定工具並配布
