@@ -204,7 +204,9 @@ def test_update_runs_in_one_request(workbook, key):
     assert not any(" NSDWH.PUBLIC.OP2ON" in s for s in sqls)          # stg から本番を更新しない
     logged = re.search(r"'DELETE FROM.*?;'", body["statement"], re.S)
     assert logged and "OP1AT002" not in logged[0]
+    assert "FROM (SELECT 'z385599k' AS WINDOWS_USER) d" in body["statement"]
     assert "2 件で更新しました" in message and message == status and detail == ""
+    assert "z385599k" not in message
 
 
 @needs_libreoffice
@@ -298,7 +300,7 @@ def test_history_and_connection_test(workbook, key):
     reqs = requests(out[-3])
     assert "BETWEEN TO_DATE('" in reqs[0][2]["statement"] and "TARGET_TABLE =" not in reqs[0][2]["statement"]
     assert [r[1] for r in reqs] == ["", "/h-log?partition=1"]
-    assert out[-1].count("OK  ") == 8 and "OP1AT002" not in out[-1]
+    assert out[-1].count("OK  ") == 7 and "OP1AT002" not in out[-1]
 
 
 # ---- vbaProject.bin の構造 -----------------------------------------------------

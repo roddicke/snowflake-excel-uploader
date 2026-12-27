@@ -26,14 +26,13 @@ GRANT SELECT, INSERT ON TABLE STG_NSDWH.PUBLIC_HONSYATEST.HONSYA_AUDIT TO ROLE <
 GRANT USAGE ON DATABASE NSDWH TO ROLE <ROLE>;
 GRANT USAGE ON SCHEMA NSDWH.PUBLIC TO ROLE <ROLE>;
 GRANT SELECT ON TABLE NSDWH.PUBLIC.OP1AT002 TO ROLE <ROLE>;
-GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO ROLE <ROLE>;
 ```
 
 工具畫面不會顯示員工表，但持有此 role 的人用其他方式連線時可以查詢它。
 
 ## 2. 建立共用的 service user 與 PAT
 
-整個 team 共用一個 service user 和一個 PAT。因此更新ログ的登入帳號都是這個 service user，**無法分辨是誰更新的**，姓名與部門為空白。需要記錄時，請操作者寫在「コメント」。
+整個 team 共用一個 service user 和一個 PAT。更新ログ的 `SF_LOGIN_USER` 都是這個 service user，操作者則以 **Windows 使用者名稱**自動記錄在 `EMP_USER_ID`。Windows 使用者名稱與員工表的 `ACCOUNT_ID` 相同時，會一併記錄姓名與部門；不同時這兩欄為空白。
 
 ```sql
 CREATE USER IF NOT EXISTS <SERVICE_USER>
@@ -51,10 +50,9 @@ ALTER USER <SERVICE_USER> ADD PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
   COMMENT = 'マスタメンテナンスツール';
 ```
 
-- 不要設定 service user 的 `COMMENT`。工具會用它對應員工表的 ID。
 - 結果中的 `token_secret` 只會顯示這一次。存成 `.txt`（只放 token 一行）交給 team 成員。
 - **有效期限預設是 15 天，必須指定 `DAYS_TO_EXPIRY = 365`。** 365 天是預設上限，公司的 authentication policy 可能設得更短。
-- network policy 要允許公司電腦的對外 IP。
+- network policy 是「允許從哪些 IP 位址登入」的清單，要包含公司電腦的對外 IP。用 `SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT;` 可確認帳戶層級是否已設定。
 - 建立 PAT 需要該 user 的 OWNERSHIP 或 `MODIFY PROGRAMMATIC AUTHENTICATION METHODS` 權限。
 
 每年到期的 7 天以前更新（舊 PAT 的保留時間不能超過它剩下的期限），把新的 `.txt` 交給所有人，請每個人按「アクセスキー登録」：

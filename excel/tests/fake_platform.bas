@@ -52,6 +52,10 @@ Private Function LogRow(ByVal first As String) As String
              """a\nb \""q\"" c\\d"",""2026/12/27 10:00:00"",""=1+1""]"
 End Function
 
+Public Function WindowsUser() As String
+    WindowsUser = "z385599k"
+End Function
+
 Public Sub PauseSeconds(ByVal seconds As Long)
 End Sub
 

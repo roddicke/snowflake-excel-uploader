@@ -22,6 +22,11 @@ Public Function HttpSend(ByVal method As String, ByVal url As String, ByVal acce
     HttpSend = http.responseText
 End Function
 
+' Windows のログオンユーザ名 (環境変数と違い、利用者が書き換えられない)
+Public Function WindowsUser() As String
+    WindowsUser = Trim$(CreateObject("WScript.Network").UserName)
+End Function
+
 Public Sub PauseSeconds(ByVal seconds As Long)
     Application.Wait Now + TimeSerial(0, 0, seconds)
 End Sub

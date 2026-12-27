@@ -172,7 +172,6 @@ Public Sub TestConnection()
         r = r + 1
     Loop
     text = text & vbLf & TestTable(RequiredSetting("LOG_TABLE"), "")
-    text = text & vbLf & TestTable(SF_USERS_VIEW, "")
     text = text & vbLf & TestTable(EMPLOYEE_TABLE, Msg("EMPLOYEE_LABEL"))
     gApiDetail = ""
     Application.StatusBar = False

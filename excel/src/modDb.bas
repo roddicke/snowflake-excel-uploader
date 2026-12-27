@@ -53,7 +53,7 @@ Public Function ReplaceTable(ByVal code As String, cols() As ColumnDef, ByVal nC
                              values() As String, ByVal nRows As Long, _
                              ByVal fileName As String, ByVal comment As String) As Long
     Dim target As String, workName As String, work As String, names As String, defs As String, exprs As String
-    Dim script(1 To 6) As String, loginUser As String, k As Long
+    Dim script(1 To 6) As String, loginUser As String, winUser As String, k As Long
     Dim committing As Boolean, errNo As Long, errText As String
 
     target = MasterTable(code)
@@ -67,6 +67,8 @@ Public Function ReplaceTable(ByVal code As String, cols() As ColumnDef, ByVal nC
     Next k
 
     On Error GoTo Failed
+    winUser = WindowsUser()
+    If winUser = "" Then RaiseApp Msg("NO_WINDOWS_USER")
     loginUser = Scalar("SELECT CURRENT_USER()")
     RunSql "CREATE TRANSIENT TABLE " & work & " (" & defs & ") DATA_RETENTION_TIME_IN_DAYS = 0"
     InsertRows work, names, nCols, values, nRows
@@ -77,7 +79,7 @@ Public Function ReplaceTable(ByVal code As String, cols() As ColumnDef, ByVal nC
                 "SELECT " & exprs & ", " & SystemValues() & vbLf & "FROM " & work
     ' 件数が違えば 0 除算エラーになり、COMMIT まで進まない
     script(4) = "SELECT 1 / IFF((SELECT COUNT(*) FROM " & target & ") = " & nRows & ", 1, 0)"
-    script(5) = LogInsertSql(target, fileName, nRows, loginUser, script(2) & ";" & vbLf & script(3) & ";", comment)
+    script(5) = LogInsertSql(target, fileName, nRows, loginUser, winUser, script(2) & ";" & vbLf & script(3) & ";", comment)
     script(6) = "COMMIT"
     committing = True
     RunScript script
@@ -134,20 +136,20 @@ Private Sub InsertRows(ByVal work As String, ByVal names As String, ByVal nCols 
     Next r
 End Sub
 
-' 操作者の USERID は USERS.COMMENT、氏名と部門は社員表から取得する
+' アクセスキーは共用のため、操作者は Windows のユーザ名で記録する (EMP_USER_ID)。
+' 社員表の ID と一致する場合は氏名と部門も登録する
 Private Function LogInsertSql(ByVal target As String, ByVal fileName As String, ByVal nRows As Long, _
-                              ByVal loginUser As String, ByVal sqlUsed As String, ByVal comment As String) As String
+                              ByVal loginUser As String, ByVal windowsUser As String, _
+                              ByVal sqlUsed As String, ByVal comment As String) As String
     LogInsertSql = "INSERT INTO " & RequiredSetting("LOG_TABLE") & _
         " (TARGET_TABLE, FILE_NAME, ROW_COUNT, SF_LOGIN_USER," & _
         " EMP_USER_ID, EMP_NAME, EMP_DEPARTMENT, SQL_STATEMENT, REGISTERED_AT, USER_COMMENT)" & vbLf & _
         "SELECT " & SqlText(target) & ", " & SqlText(fileName) & ", " & nRows & ", " & SqlText(loginUser) & "," & _
-        " u.COMMENT, e.SEI_NAME_JP, e.BUTEN_MEI, " & SqlText(sqlUsed) & ", CURRENT_TIMESTAMP(), " & _
+        " d.WINDOWS_USER, e.SEI_NAME_JP, e.BUTEN_MEI, " & SqlText(sqlUsed) & ", CURRENT_TIMESTAMP(), " & _
         SqlText(comment) & vbLf & _
-        "FROM (SELECT " & SqlText(loginUser) & " AS LOGIN_USER) d" & vbLf & _
-        "LEFT JOIN " & SF_USERS_VIEW & " u ON u.DELETED_ON IS NULL" & _
-        " AND (UPPER(u.NAME) = UPPER(d.LOGIN_USER) OR UPPER(u.LOGIN_NAME) = UPPER(d.LOGIN_USER))" & vbLf & _
-        "LEFT JOIN " & EMPLOYEE_TABLE & " e ON TO_VARCHAR(e.ACCOUNT_ID) = TRIM(u.COMMENT)" & vbLf & _
-        "QUALIFY ROW_NUMBER() OVER (ORDER BY u.CREATED_ON DESC NULLS LAST) = 1"
+        "FROM (SELECT " & SqlText(windowsUser) & " AS WINDOWS_USER) d" & vbLf & _
+        "LEFT JOIN " & EMPLOYEE_TABLE & " e ON UPPER(TRIM(TO_VARCHAR(e.ACCOUNT_ID))) = UPPER(d.WINDOWS_USER)" & vbLf & _
+        "QUALIFY ROW_NUMBER() OVER (ORDER BY e.ACCOUNT_ID) = 1"
 End Function
 
 ' 更新履歴 (登録日は日本時間)。新しい順

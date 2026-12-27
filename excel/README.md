@@ -37,6 +37,8 @@ SQL API 每次請求都是不同的 session，所以不能用暫存表，transac
 
 PC 在途中當機時，作業表可能會留下來，處理方式見 [docs/admin_setup.md](docs/admin_setup.md)。
 
+更新ログ的 `EMP_USER_ID` 記錄 Windows 使用者名稱（Streamlit 版是 `USERS.COMMENT`），因為 PAT 由 team 共用。
+
 ## 與 Streamlit 版不同的檢查
 
 - 旗標、區分欄位的全形數字（例如「１」）會視為錯誤

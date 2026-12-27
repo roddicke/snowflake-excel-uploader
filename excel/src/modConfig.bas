@@ -16,7 +16,6 @@ End Type
 ' 画面には表示しない (シートに書かず、エラーメッセージでも伏せ字にする)
 Public Const EMPLOYEE_TABLE As String = "NSDWH.PUBLIC.OP1AT002"
 Public Const HIDDEN_TABLE As String = "OP1AT002"
-Public Const SF_USERS_VIEW As String = "SNOWFLAKE.ACCOUNT_USAGE.USERS"
 
 Public Const APP_ERROR As Long = -2147220504    ' vbObjectError + 1000
 
