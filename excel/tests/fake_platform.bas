@@ -5,6 +5,7 @@ Public gHttp As String          ' method / url / key / body を Chr(31)、要求
 Public gFailOn As String        ' この文字列を含む要求を失敗させる
 Public gFailStatus As Long      ' 0 = 通信エラー
 Public gFailBody As String
+Public gExpiry As String        ' 有効期限のプロシージャの結果。空ならエラー
 Public gLogged As String
 Public gFolder As String
 Public gKeyFile As String
@@ -34,6 +35,9 @@ Public Function HttpSend(ByVal method As String, ByVal url As String, ByVal acce
     ElseIf InStr(1, body, "SELECT LOG_ID") > 0 Then
         HttpSend = "{""resultSetMetaData"":{""numRows"":2,""partitionInfo"":[{""rowCount"":1},{""rowCount"":1}]}," & _
                    " ""statementHandle"" : ""h-log"", ""data"":[" & LogRow("first") & "]}"
+    ElseIf InStr(1, body, "MASTER_TOOL_KEY_EXPIRY") > 0 Then
+        If gExpiry = "" Then status = 422
+        HttpSend = IIf(gExpiry = "", "{""code"":""002140"",""message"":""Unknown function""}", OneValue(gExpiry))
     ElseIf InStr(1, body, "WHERE CONTAINS") > 0 Then
         HttpSend = OneValue(gLogged)
     ElseIf InStr(1, body, "SELECT COUNT(*)") > 0 Then
@@ -61,6 +65,10 @@ End Sub
 
 Public Function KeyFolder() As String
     KeyFolder = gFolder
+End Function
+
+Public Function PickSavePath(ByVal defaultName As String) As String
+    PickSavePath = gFolder & defaultName
 End Function
 
 Public Function PickKeyFile() As String

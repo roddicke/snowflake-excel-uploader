@@ -74,6 +74,8 @@ MESSAGES = {
     "SETTING_EMPTY": "初期設定が完了していません（{1} / {2}）。管理者に連絡してください。",
     "MASTER_UNKNOWN": "マスタを選択してください: {1}",
     "NO_WINDOWS_USER": "更新者を確認できないため、更新できません。管理者に連絡してください。",
+    "EXPIRY_LABEL": "アクセスキーの有効期限の自動取得",
+    "EXPIRY_MANUAL": "取得できないため、KEY_EXPIRY の手入力の日付を使います。",
     "KEY_PICK": "管理者から受け取ったアクセスキーのファイルを選択",
     "KEY_FIRST": "この PC での初回利用です。次の画面で、管理者から受け取ったアクセスキーのファイル（.txt）を選択してください。",
     "KEY_NONE": "アクセスキーが登録されていません。",
@@ -97,7 +99,8 @@ CONNECTION = [
     ("ROLE", "", "空欄の場合はユーザの既定ロール（大文字・小文字を区別）"),
     ("WAREHOUSE", "", "空欄の場合はユーザの既定ウェアハウス（大文字・小文字を区別）"),
 ]
-KEY_EXPIRY = "KEY_EXPIRY"
+KEY_EXPIRY = "KEY_EXPIRY"                # 手入力
+KEY_EXPIRY_AUTO = "KEY_EXPIRY_AUTO"      # 接続時に自動取得 (modDb.RefreshKeyExpiry)。あれば優先
 WARN_DAYS = 7
 LOCATIONS = [
     ("DATABASE", "5 マスタと作業表のデータベース"),
@@ -139,6 +142,7 @@ def build_workbook(path: str | Path, overrides: dict[str, str] | None = None,
         "date": {"bg_color": "#FFF9E5", "border": 1, "border_color": "#BFBFBF", "num_format": "yyyy/mm/dd",
                  "align": "left"},
         "banner": {"bold": True, "font_color": "#7F6000"},
+        "auto_date": {"border": 1, "border_color": "#BFBFBF", "num_format": "yyyy/mm/dd", "align": "left"},
         "warn": {"bold": True, "font_color": "#C00000"},
         "center": {"align": "center"},
     }.items()}
@@ -174,7 +178,7 @@ def _banner(ws, f) -> None:
 
 def _expiry_warning(ws, f) -> None:
     """アクセスキーの有効期限が近い、または過ぎたときだけ表示する。"""
-    expiry = _pick(KEY_EXPIRY)
+    expiry = f"IF(N({_pick(KEY_EXPIRY_AUTO)})>0,{_pick(KEY_EXPIRY_AUTO)},{_pick(KEY_EXPIRY)})"
     ws.write_formula(
         "B3", f'=IF(N({expiry})=0,"",IF({expiry}<TODAY(),'
               f'"⚠ アクセスキーの有効期限（"&TEXT({expiry},"yyyy/mm/dd")&"）が過ぎています。管理者に連絡してください。",'
@@ -269,6 +273,11 @@ def _config_sheet(ws, f) -> None:
             "validate": "date", "criteria": ">=", "value": datetime.date(2020, 1, 1),
             "error_title": "日付", "error_message": "日付を入力してください（例: 2027/12/27）"})
     ws.write(r, 3, f"アクセスキーの有効期限（手入力）。{WARN_DAYS} 日前から「マスタ更新」に警告を表示。空欄なら表示しない", f["note"])
+    r += 1
+    ws.write(r, 0, KEY_EXPIRY_AUTO, f["cell"])
+    for col in (1, 2):
+        ws.write_blank(r, col, None, f["auto_date"])
+    ws.write(r, 3, "【入力不要】接続時に自動取得した有効期限。取得できた場合は KEY_EXPIRY より優先", f["note"])
     r += 1
     for key, note in LOCATIONS:
         ws.write(r, 0, key, f["cell"])

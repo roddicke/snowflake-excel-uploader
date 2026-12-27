@@ -25,17 +25,21 @@ Public Function EnvName() As String
     If EnvName <> "stg" And EnvName <> "prd" Then RaiseApp Msg("ENV_INVALID")
 End Function
 
-' 設定シートの値。A 列のキーで探し、stg は B 列、prd は C 列を返す
-Public Function Setting(ByVal key As String) As String
+' 設定シートの値のセル。A 列のキーで探し、stg は B 列、prd は C 列を返す
+Public Function SettingCell(ByVal key As String) As Range
     Dim r As Long, col As Long
     col = IIf(EnvName() = "prd", 3, 2)
     For r = 6 To 40
         If CStr(shConfig.Cells(r, 1).Value) = key Then
-            Setting = Trim$(CStr(shConfig.Cells(r, col).Value))
+            Set SettingCell = shConfig.Cells(r, col)
             Exit Function
         End If
     Next r
     RaiseApp Msg("SETTING_MISSING", key)
+End Function
+
+Public Function Setting(ByVal key As String) As String
+    Setting = Trim$(CStr(SettingCell(key).Value))
 End Function
 
 Public Function RequiredSetting(ByVal key As String) As String

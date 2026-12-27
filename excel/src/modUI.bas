@@ -73,6 +73,7 @@ Public Sub RunUpdate()
 
     Application.StatusBar = Msg("CONNECTING")
     current = CountRows(MasterTable(code))
+    CheckKeyExpiry
     text = Msg("CONFIRM", EnvName(), MasterTable(code), up.FileName, CStr(current), CStr(up.RowCount)) & _
            FileNameWarning(up.FileName, code)
     If Not Confirm(text) Then
@@ -111,6 +112,7 @@ Public Sub FetchHistory()
     ClearBelow shLog, LOG_ROW, LOG_COLS + 1
     Application.StatusBar = Msg("CONNECTING")
     Set result = RunSql(LogSelectSql(dateFrom, dateTo, code))
+    CheckKeyExpiry
     n = result.Count
     If n > 0 Then
         ReDim out(1 To n, 1 To LOG_COLS)
@@ -142,18 +144,19 @@ End Function
 
 ' [Excelで保存] 表示中の更新履歴を新しいブックに保存する
 Public Sub ExportHistory()
-    Dim path As Variant, wb As Workbook, n As Long
+    Dim path As String, wb As Workbook, n As Long
     On Error GoTo Failed
     n = LastRowOf(shLog, 2) - LOG_ROW + 1
     If n < 1 Then RaiseApp Msg("LOG_EMPTY")
-    path = Application.GetSaveAsFilename(Msg("LOG_FILE", Format$(DateCell("C3"), "yyyymmdd"), _
-                                             Format$(DateCell("C4"), "yyyymmdd")), "Excel (*.xlsx),*.xlsx")
-    If VarType(path) = vbBoolean Then Exit Sub
+    path = PickSavePath(Msg("LOG_FILE", Format$(DateCell("C3"), "yyyymmdd"), Format$(DateCell("C4"), "yyyymmdd")))
+    If path = "" Then Exit Sub
     Set wb = Workbooks.Add
-    shLog.Range(shLog.Cells(LOG_ROW - 1, 2), shLog.Cells(LOG_ROW + n - 1, LOG_COLS + 1)).Copy wb.Worksheets(1).Range("A1")
-    wb.SaveAs CStr(path), 51                               ' xlOpenXMLWorkbook
+    PutText wb.Worksheets(1), 1, 1, shLog.Range(shLog.Cells(LOG_ROW - 1, 2), _
+            shLog.Cells(LOG_ROW + n - 1, LOG_COLS + 1)).Value, n + 1, LOG_COLS
+    wb.Worksheets(1).Rows(1).Font.Bold = True
+    wb.SaveAs path, 51                               ' xlOpenXMLWorkbook
     wb.Close False
-    Notify Msg("LOG_SAVED", CStr(path)), vbInformation
+    Notify Msg("LOG_SAVED", path), vbInformation
     Exit Sub
 Failed:
     Notify SafeError(Err.Description), vbExclamation
@@ -173,6 +176,11 @@ Public Sub TestConnection()
     Loop
     text = text & vbLf & TestTable(RequiredSetting("LOG_TABLE"), "")
     text = text & vbLf & TestTable(EMPLOYEE_TABLE, Msg("EMPLOYEE_LABEL"))
+    If RefreshKeyExpiry() Then
+        text = text & vbLf & "OK  " & Msg("EXPIRY_LABEL")
+    Else
+        text = text & vbLf & "--  " & Msg("EXPIRY_LABEL") & ": " & Msg("EXPIRY_MANUAL") & " " & gApiDetail
+    End If
     gApiDetail = ""
     Application.StatusBar = False
     Notify text, vbInformation
@@ -193,6 +201,13 @@ Private Function TestTable(ByVal tableName As String, ByVal label As String) As 
 Failed:
     TestTable = "NG  " & label & ": " & gApiDetail
 End Function
+
+' 有効期限の警告を最新にする。取得に失敗しても利用者には知らせない
+Private Sub CheckKeyExpiry()
+    Dim dummy As Boolean
+    dummy = RefreshKeyExpiry()
+    gApiDetail = ""
+End Sub
 
 ' エラーの詳細は利用者の画面には出さず、管理者用の「設定」シートに残す
 Private Sub SaveDetail()

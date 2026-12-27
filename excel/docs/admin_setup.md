@@ -2,7 +2,17 @@
 
 > 只給管理者看。使用者請看 [user_guide.md](user_guide.md)。
 
-以下 `<...>` 都是待填的值，SQL 尚未在實際環境執行過。請先在 stg 做一次，再做 prd。
+以下 `<...>` 都是待填的值。請先在 stg 做一次，再做 prd。
+
+**尚未測試（請在 stg 確認）**
+
+- [ ] 本文件的所有 SQL，包含手順 4 的 procedure
+- [ ] 在實際的 Excel 開啟活頁簿、執行巨集
+- [ ] 從公司網路（proxy）連到 Snowflake，以 PAT 登入
+- [ ] 更新 5 張表、失敗時的 ROLLBACK
+- [ ] 更新ログ的 Windows 使用者名稱、姓名、部門
+- [ ] 到期日的自動讀取，以及讀不到時改用 `KEY_EXPIRY`
+- [ ] 更新履歴的篩選與「Excelで保存」
 
 ## 1. 建立 role
 
@@ -55,7 +65,7 @@ ALTER USER <SERVICE_USER> ADD PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
 - network policy 是「允許從哪些 IP 位址登入」的清單，要包含公司電腦的對外 IP。用 `SHOW PARAMETERS LIKE 'NETWORK_POLICY' IN ACCOUNT;` 可確認帳戶層級是否已設定。
 - 建立 PAT 需要該 user 的 OWNERSHIP 或 `MODIFY PROGRAMMATIC AUTHENTICATION METHODS` 權限。
 
-每年到期前更新。先把 Excel「設定」的 `KEY_EXPIRY` 改成新的到期日，再把**新的 Excel 和 `.txt` 一起**交給所有人，請每個人按「アクセスキー登録」。到期日存在 Excel 檔裡，繼續用舊的 Excel 會一直顯示警告。
+每年到期前更新。先把 Excel「設定」的 `KEY_EXPIRY` 改成新的到期日，再把**新的 Excel 和 `.txt` 一起**交給所有人，請每個人按「アクセスキー登録」。沒有做手順 4 時，到期日只存在 Excel 檔裡，繼續用舊的 Excel 會一直顯示警告；有做的話，更新時只需交付新的 `.txt`。
 
 ```sql
 SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER <SERVICE_USER>;   -- 確認期限
@@ -80,7 +90,7 @@ ALTER USER <SERVICE_USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
    | SERVER | `<帳戶識別碼>.snowflakecomputing.com` |
    | ROLE | 上面建立的 role（區分大小寫，一般為大寫） |
    | WAREHOUSE | 同上 |
-   | KEY_EXPIRY | PAT 的到期日，手動輸入（例：2027/12/27）。到期 7 天前起，「マスタ更新」會顯示警告；過期後也會顯示。空白則不警告 |
+   | KEY_EXPIRY | PAT 的到期日，手動輸入（例：2027/12/27）。到期 7 天前起，「マスタ更新」會顯示警告；過期後也會顯示。空白則不警告。做了手順 4 時作為備用 |
 
 3. 按「接続テスト」。第一次會要求選擇アクセスキー的 `.txt`。全部顯示 OK 才算完成。
 4. 用測試檔在 stg 實際更新一次，確認「更新履歴」。
@@ -88,7 +98,51 @@ ALTER USER <SERVICE_USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
 
 公司電腦需能以 HTTPS 連到 SERVER 的主機。工具使用 Windows 的 proxy 設定。
 
-## 4. 排除問題
+## 4. 自動讀取 PAT 到期日（選用）
+
+建立一個 stored procedure，工具每次連線時用它讀取到期日。讀不到時，工具改用手動輸入的 `KEY_EXPIRY`，更新功能不受影響。
+
+Procedure 以**擁有者的權限**（owner's rights）執行，所以工具的 role 只需要執行它的權限，不需要管理 PAT 的權限。它沒有參數，只會回傳這一個 PAT 的到期日。
+
+```sql
+-- (1) 讓 procedure 的擁有者 role（以 SYSADMIN 為例）能查看 service user 的 PAT。
+--     SYSADMIN 已擁有該 user 時不需要。由 SECURITYADMIN 或 USERADMIN（該 user 的擁有者）執行
+GRANT MODIFY PROGRAMMATIC AUTHENTICATION METHODS ON USER <SERVICE_USER> TO ROLE SYSADMIN;
+
+-- (2) 建立 procedure。名稱固定，放在與 5 張表相同的 schema（stg 的例子。prd 為 NSDWH.PUBLIC，並改 PAT 名稱）
+USE ROLE SYSADMIN;
+CREATE OR REPLACE PROCEDURE STG_NSDWH.PUBLIC_HONSYATEST.MASTER_TOOL_KEY_EXPIRY()
+RETURNS VARCHAR
+LANGUAGE SQL
+EXECUTE AS OWNER
+AS
+$$
+DECLARE
+  expiry VARCHAR;
+BEGIN
+  SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER <SERVICE_USER>;
+  SELECT TO_CHAR(CONVERT_TIMEZONE('Asia/Tokyo', MAX("expires_at")::TIMESTAMP_LTZ), 'YYYY-MM-DD')
+    INTO :expiry
+    FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))
+   WHERE "name" = 'MASTER_TOOL_STG';
+  RETURN expiry;
+END;
+$$;
+
+-- (3) 工具的 role 只給執行權限
+GRANT USAGE ON PROCEDURE STG_NSDWH.PUBLIC_HONSYATEST.MASTER_TOOL_KEY_EXPIRY() TO ROLE <ROLE>;
+
+-- (4) 確認：應回傳 YYYY-MM-DD
+USE ROLE <ROLE>;
+CALL STG_NSDWH.PUBLIC_HONSYATEST.MASTER_TOOL_KEY_EXPIRY();
+```
+
+- (1) 的權限也能替該 user 新增、更換 PAT，所以只給管理者的 role，**不要給工具的 `<ROLE>`**。
+- SYSADMIN 需要能在該 schema 建立 procedure。
+- (4) 回傳空白時，請確認 PAT 名稱。
+- 最後按工具的「接続テスト」，應顯示「OK アクセスキーの有効期限の自動取得」。
+
+## 5. 排除問題
 
 - 使用者只會看到番號。詳細訊息在該使用者檔案的「設定」B4（執行 `AdminSheets` 後可見）。
 - 途中當機留下的作業表：
@@ -102,4 +156,6 @@ ALTER USER <SERVICE_USER> ROTATE PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
 
 - [Programmatic access tokens](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens)
 - [ALTER USER … ADD PROGRAMMATIC ACCESS TOKEN](https://docs.snowflake.com/en/sql-reference/sql/alter-user-add-programmatic-access-token)
+- [SHOW USER PROGRAMMATIC ACCESS TOKENS](https://docs.snowflake.com/en/sql-reference/sql/show-user-programmatic-access-tokens)
+- [Owner's rights stored procedure 的限制](https://docs.snowflake.com/en/developer-guide/stored-procedure/stored-procedures-rights)
 - [SQL API：多個陳述式](https://docs.snowflake.com/en/developer-guide/sql-api/submitting-multiple-statements)

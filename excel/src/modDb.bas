@@ -25,6 +25,23 @@ Public Function CountRows(ByVal tableName As String) As Long
     CountRows = CLng(Scalar("SELECT COUNT(*) FROM " & tableName))
 End Function
 
+' アクセスキーの有効期限を Snowflake から取得し、設定シートに書く (docs/admin_setup.md の手順 4)。
+' 取得できない場合は空欄にし、手入力の KEY_EXPIRY を使う。更新などの処理は止めない
+Public Function RefreshKeyExpiry() As Boolean
+    Dim s As String, expiry As Date, detail As String
+    detail = gApiDetail
+    On Error GoTo Failed
+    s = Scalar("CALL " & SchemaPath() & ".MASTER_TOOL_KEY_EXPIRY()")
+    If Not (s Like "####-##-##") Then RaiseApp Msg("BAD_RESPONSE")
+    expiry = DateSerial(CInt(Left$(s, 4)), CInt(Mid$(s, 6, 2)), CInt(Right$(s, 2)))
+    SettingCell("KEY_EXPIRY_AUTO").Value = expiry
+    gApiDetail = detail
+    RefreshKeyExpiry = True
+    Exit Function
+Failed:
+    SettingCell("KEY_EXPIRY_AUTO").ClearContents
+End Function
+
 ' 識別子をダブルクォートで囲む
 Private Function Q(ByVal ident As String) As String
     Q = """" & Replace(ident, """", """""") & """"

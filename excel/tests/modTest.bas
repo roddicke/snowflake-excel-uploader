@@ -39,6 +39,7 @@ Public Sub SetUp(ByVal answer As Boolean, ByVal failOn As String, ByVal failStat
     gFolder = folder
     gKeyFile = keyFile
     gHttp = ""
+    gExpiry = ""
     gLast = ""
 End Sub
 
@@ -53,6 +54,10 @@ Public Sub InsertMany(ByVal n As Long)
         Next k
     Next r
     ReplaceTable "OP2ON122", cols, nCols, values, n, "x.xlsx", ""
+End Sub
+
+Public Sub SetExpiry(ByVal s As String)
+    gExpiry = s
 End Sub
 
 Public Function HttpLog() As String

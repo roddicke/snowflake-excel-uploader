@@ -190,9 +190,9 @@ def test_settings_rows():
 @needs_libreoffice
 def test_update_runs_in_one_request(workbook, key):
     reqs, sqls, message, status, detail = run_update(workbook, key)
-    assert [s.split()[0] for s in sqls] == ["SELECT", "SELECT", "CREATE", "INSERT", "BEGIN", "DROP"]
-    assert sqls[2].startswith("CREATE TRANSIENT TABLE STG_NSDWH.PUBLIC_HONSYATEST.")
-    body = reqs[4][2]
+    assert [s.split()[0] for s in sqls] == ["SELECT", "CALL", "SELECT", "CREATE", "INSERT", "BEGIN", "DROP"]
+    assert sqls[3].startswith("CREATE TRANSIENT TABLE STG_NSDWH.PUBLIC_HONSYATEST.")
+    body = reqs[5][2]
     final = body["statement"].split(";\n")
     assert final[0] == "BEGIN TRANSACTION" and final[-1] == "COMMIT"
     assert final[1] == "DELETE FROM STG_NSDWH.PUBLIC_HONSYATEST.OP2ON125"
@@ -212,8 +212,8 @@ def test_update_runs_in_one_request(workbook, key):
 @needs_libreoffice
 def test_update_prd_target(workbook, key):
     _, sqls, *_ = run_update(workbook, key, env="prd")
-    assert "DELETE FROM NSDWH.PUBLIC.OP2ON125;" in sqls[4]
-    assert "INSERT INTO ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT" in sqls[4]
+    assert "DELETE FROM NSDWH.PUBLIC.OP2ON125;" in sqls[5]
+    assert "INSERT INTO ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT" in sqls[5]
 
 
 @needs_libreoffice
@@ -254,7 +254,7 @@ def test_lost_response_is_checked_against_log(workbook, key):
 @needs_libreoffice
 def test_cancel_and_invalid_file_change_nothing(workbook, key):
     _, sqls, *_ = run_update(workbook, key, answer=False)
-    assert len(sqls) == 1 and sqls[0].startswith("SELECT COUNT(*)")
+    assert len(sqls) == 2 and sqls[1].startswith("CALL") and sqls[0].startswith("SELECT COUNT(*)")
     reqs, _, message, *_ = run_update(workbook, key, next(MANUAL.glob("NG03_*")))
     assert reqs == [] and "エラーが" in message
 
@@ -306,6 +306,50 @@ def test_key_expiry_warning(workbook):
 
 
 @needs_libreoffice
+def test_key_expiry_is_read_on_connection(workbook, key):
+    """取得できた日付を優先し、失敗したら手入力の日付に戻る。"""
+    near, far = dt.date.today() + dt.timedelta(days=3), dt.date.today() + dt.timedelta(days=300)
+    connect = lambda expiry: [["call", "modTest.SetExpiry", expiry], ["call", "modUI.FetchHistory"],  # noqa: E731
+                              ["get", "設定", "B10"], ["get", "マスタ更新", "B3"], ["get", "設定", "B4"],
+                              ["call", "modTest.LastMessage"]]
+    out = run(workbook, setup_steps(key) + [["date", "設定", "B9", far.isoformat()]]
+              + connect(near.isoformat()) + connect("") + connect(far.isoformat())
+              + [["call", "modTest.HttpLog"], ["call", "modUI.TestConnection"], ["call", "modTest.LastMessage"]])[-21:]
+    auto, failed, ok = out[2:6], out[8:12], out[14:18]
+    assert auto[0] == near.strftime("%Y/%m/%d") and near.strftime("%Y/%m/%d") in auto[1]
+    assert failed[:3] == ["", "", ""]                                    # 失敗は利用者に見せず、手入力 (300 日後) を使う
+    assert ok[0] == far.strftime("%Y/%m/%d") and ok[1] == ""
+    assert "CALL STG_NSDWH.PUBLIC_HONSYATEST.MASTER_TOOL_KEY_EXPIRY()" in [b["statement"] for _, _, b in requests(out[18]) if b]
+    assert out[-1].count("OK  ") == 8
+
+
+@needs_libreoffice
+def test_history_filters_and_export(workbook, key):
+    folder = Path(key[0])
+    out = run(workbook, setup_steps(key) + [
+        ["call", "modUI.ExportHistory"], ["call", "modTest.LastMessage"],
+        ["date", "更新履歴", "C3", "2026-12-01"], ["date", "更新履歴", "C4", "2026-12-27"],
+        ["set", "更新履歴", "C5", MASTERS_BY_CODE["OP2ON122"].display_name],
+        ["call", "modUI.FetchHistory"], ["call", "modTest.HttpLog"],
+        ["call", "modUI.ExportHistory"], ["call", "modTest.LastMessage"],
+        ["set", "更新履歴", "C3", "abc"], ["call", "modUI.FetchHistory"], ["call", "modTest.LastMessage"]])
+    n = len(setup_steps(key))
+    assert "保存する更新履歴がありません" in out[n + 1]
+    sql = requests(out[n + 6])[0][2]["statement"]
+    assert "BETWEEN TO_DATE('2026-12-01') AND TO_DATE('2026-12-27')" in sql
+    assert "TARGET_TABLE = 'STG_NSDWH.PUBLIC_HONSYATEST.OP2ON122'" in sql and "ORDER BY REGISTERED_AT DESC" in sql
+    saved = folder / "更新履歴_20261201-20261227.xlsx"
+    assert str(saved) in out[n + 8]
+    # LibreOffice は形式番号 51 (xlsx) を無視して xls で保存するため、変換して内容だけを確認する
+    subprocess.run(["soffice", "--headless", f"-env:UserInstallation=file://{folder}/lo", "--convert-to", "xlsx",
+                    "--outdir", str(folder / "x"), str(saved)], check=True, capture_output=True, timeout=60)
+    rows = list(openpyxl.load_workbook(folder / "x" / saved.name).active.iter_rows(values_only=True))
+    assert list(rows[0]) == build.LOG_HEADERS and [r[0] for r in rows[1:]] == ["first", "second"]
+    assert rows[1][2] == "【x】.xlsx" and rows[1][10] == "=1+1"
+    assert "日付を入力してください" in out[-1]
+
+
+@needs_libreoffice
 def test_history_and_connection_test(workbook, key):
     out = run(workbook, setup_steps(key) + [
         ["call", "modUI.FetchHistory"], *[["get", "更新履歴", c] for c in ("C6", "B11", "B12", "D11", "E11", "G11", "J11", "L11")],
@@ -313,7 +357,7 @@ def test_history_and_connection_test(workbook, key):
     assert out[-11:-3] == ["2 件", "first", "second", "【x】.xlsx", "1468", "", 'a\nb "q" c\\d', "=1+1"]
     reqs = requests(out[-3])
     assert "BETWEEN TO_DATE('" in reqs[0][2]["statement"] and "TARGET_TABLE =" not in reqs[0][2]["statement"]
-    assert [r[1] for r in reqs] == ["", "/h-log?partition=1"]
+    assert [r[1] for r in reqs] == ["", "/h-log?partition=1", ""]
     assert out[-1].count("OK  ") == 7 and "OP1AT002" not in out[-1]
 
 
@@ -337,7 +381,7 @@ def test_sheets_shown_to_users(tmp_path):
     wb = openpyxl.load_workbook(path)
     assert [ws.title for ws in wb.worksheets if ws.sheet_state == "visible"] == ["マスタ更新", "プレビュー", "更新履歴"]
     assert {ws.sheet_state for ws in wb.worksheets} == {"visible", "veryHidden"}
-    assert [wb["設定"].cell(r, c).value for r in (6, 7, 8, 9) for c in (2, 3)] == [None] * 8   # 接続情報は配布元に含めない
+    assert [wb["設定"].cell(r, c).value for r in (6, 7, 8, 9, 10) for c in (2, 3)] == [None] * 10   # 接続情報は配布元に含めない
     for ws in wb.worksheets:
         for row in ws.iter_rows(values_only=True):
             assert not any("OP1AT002" in str(v) for v in row)

@@ -39,6 +39,13 @@ Public Function KeyFolder() As String
     KeyFolder = base & "\MasterMaintenanceTool\"
 End Function
 
+' 保存先を選択する。取り消した場合は ""
+Public Function PickSavePath(ByVal defaultName As String) As String
+    Dim path As Variant
+    path = Application.GetSaveAsFilename(defaultName, "Excel (*.xlsx),*.xlsx")
+    If VarType(path) <> vbBoolean Then PickSavePath = CStr(path)
+End Function
+
 ' アクセスキーのファイルを選択する。取り消した場合は ""
 Public Function PickKeyFile() As String
     Dim path As Variant
