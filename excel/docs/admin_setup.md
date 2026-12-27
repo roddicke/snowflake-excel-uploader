@@ -57,7 +57,7 @@ ALTER USER <SERVICE_USER> ADD PROGRAMMATIC ACCESS TOKEN MASTER_TOOL_STG
 - network policy 要允許公司電腦的對外 IP。
 - 建立 PAT 需要該 user 的 OWNERSHIP 或 `MODIFY PROGRAMMATIC AUTHENTICATION METHODS` 權限。
 
-每年到期前更新，把新的 `.txt` 交給所有人，請每個人按「アクセスキー登録」：
+每年到期的 7 天以前更新（舊 PAT 的保留時間不能超過它剩下的期限），把新的 `.txt` 交給所有人，請每個人按「アクセスキー登録」：
 
 ```sql
 SHOW USER PROGRAMMATIC ACCESS TOKENS FOR USER <SERVICE_USER>;   -- 確認期限
