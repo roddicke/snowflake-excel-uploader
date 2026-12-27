@@ -1,39 +1,41 @@
 # Excel 版 マスタメンテナンスツール
 
-Streamlit 版因公司政策無法使用時的替代版本。功能與 Streamlit 版相同，形式為含 VBA 巨集的活頁簿（`.xlsm`），透過 **Snowflake ODBC 驅動程式** 直接更新 5 張表，不使用 internal stage。
+Streamlit 版因公司政策無法使用時的替代版本。形式為含 VBA 巨集的活頁簿（`.xlsm`），透過 **Snowflake SQL API（HTTPS）** 直接更新 5 張表。**不需要 ODBC 驅動程式**，也不使用 internal stage。
 
-選擇 VBA 的原因：原本的工具就是 Excel 巨集，使用環境不變；Power Query 只能讀取，不能寫入 Snowflake；Python in Excel 在雲端執行，無法連線到外部。
-
-## 前置條件
-
-- Windows 版 Excel，並允許執行巨集
-- 已安裝 Snowflake ODBC 驅動程式，位元數（32/64）需與 Excel 相同
-- **使用者自己的 role** 需要以下權限（Streamlit 版是用 app owner 的權限執行，這點不同）
-  - 5 張表的 SELECT / INSERT / DELETE，以及所在 database、schema 的 USAGE
-  - log 表的 SELECT / INSERT
-  - `NSDWH.PUBLIC.OP1AT002` 的 SELECT、SNOWFLAKE DB 的 IMPORTED PRIVILEGES（寫 log 用）
-  - warehouse 的 USAGE
-
-## 設定（「設定」工作表）
-
-| 項目 | 內容 |
+| 文件 | 對象 |
 |---|---|
-| 環境 (ENV) | `stg` / `prd`，改這一格就會切換更新目標 |
-| SERVER | `<帳戶識別碼>.snowflakecomputing.com`（**待填**） |
-| UID | Snowflake 登入名稱，每位使用者各自填寫（**待填**） |
-| AUTHENTICATOR | `externalbrowser`（SSO）、`snowflake`（密碼）、`username_password_mfa` |
-| ROLE / WAREHOUSE | 空白時使用該使用者的預設值 |
-| DSN | 公司已建立 ODBC 資料來源時填這裡，不需要再填 DRIVER / SERVER |
+| [docs/user_guide.md](docs/user_guide.md) | 使用工具的維護人員（日文，不含權限內容） |
+| [docs/admin_setup.md](docs/admin_setup.md) | 管理者：Snowflake 的 role、PAT、配布前設定 |
+| 本文件 | 修改工具的人 |
 
-填好後按「接続テスト」，會確認連線以及各表能否讀取，不會更改資料。密碼不會儲存在檔案裡，每次連線時輸入。
+## 使用者看到的內容
 
-## 使用方式
+- 工作表只有「マスタ更新」「プレビュー」「更新履歴」。「設定」「列定義」「メッセージ」為隱藏狀態，右鍵選單的「再表示」也不會列出。管理者按 Alt+F8 執行 `AdminSheets` 可切換顯示。這是為了畫面單純，不是安全機制。
+- PAT 在畫面上稱為「アクセスキー」。出錯時只顯示簡單說明和番號，詳細訊息寫在「設定」的 B4。
 
-1. 「マスタ更新」：選擇マスタ → ① ファイル選択・チェック → 需要時輸入コメント → ② 更新実行
-2. 「プレビュー」：確認讀入的內容
-3. 「更新履歴」：用登録日與マスタ篩選，可另存成 Excel
+## アクセスキー（PAT）的保存位置
 
-更新時會重新讀取並檢查檔案，再顯示確認視窗。DELETE → INSERT → 件數確認 → 寫 log 在同一個 transaction 中執行，COMMIT 前失敗會 ROLLBACK，原資料不變。
+第一次使用時，工具會請使用者選擇管理者給的 `.txt`，之後保存在該使用者的電腦：
+
+```
+%LOCALAPPDATA%\MasterMaintenanceTool\stg.key
+%LOCALAPPDATA%\MasterMaintenanceTool\prd.key
+```
+
+- 不會寫入 `.xlsm`、repo、訊息或 log。檔案是未加密的純文字，只靠 Windows 使用者資料夾的權限保護。
+- 更換時按「アクセスキー登録」；要移除就刪除上述檔案。
+- 只會傳送到 `*.snowflakecomputing.com`（或 `.cn`），其他 SERVER 設定會被拒絕。
+
+## 更新的流程
+
+1. 重新讀取並檢查檔案，顯示確認視窗
+2. 建立作業表 `TMP_<マスタ>_<日時>_<亂數>`（TRANSIENT），每 500 列以內分批 INSERT
+3. 用**一次請求**執行 `BEGIN → DELETE → INSERT ... SELECT → 件數確認 → 寫 log → COMMIT`
+4. 刪除作業表
+
+SQL API 每次請求都是不同的 session，所以不能用暫存表，transaction 也必須放在同一次請求。第 3 步在 COMMIT 前失敗時，原資料不變。如果送出後斷線而收不到結果，工具會查更新ログ判斷是否已經 COMMIT；仍無法判斷時，會請使用者確認「更新履歴」。
+
+PC 在途中當機時，作業表可能會留下來，處理方式見 [docs/admin_setup.md](docs/admin_setup.md)。
 
 ## 與 Streamlit 版不同的檢查
 
@@ -42,10 +44,19 @@ Streamlit 版因公司政策無法使用時的替代版本。功能與 Streamlit
 
 ## 修改
 
-- 欄位、位數、必須：「列定義」工作表。訊息文字：「メッセージ」工作表（隱藏）。都不需要改 VBA
+- 欄位、位數、必須：「列定義」工作表。訊息文字：「メッセージ」工作表。都不需要改 VBA
 - VBA 沒有設定密碼，可以按 Alt+F11 直接修改
-- 要從原始碼重新產生：`pip install xlsxwriter && python excel/build.py`（欄位定義取自 `config.py`，輸出到 `excel/dist/`）
+- 從原始碼重新產生：`pip install xlsxwriter && python excel/build.py`（欄位定義取自 `config.py`，輸出到 `excel/dist/`）
+
+| 模組 | 內容 |
+|---|---|
+| `modUI` | 按鈕的處理 |
+| `modDb` | 置換更新、log |
+| `modApi` / `modJson` | SQL API 呼叫、JSON |
+| `modAccessKey` | PAT 的登録與讀取 |
+| `modPlatform` / `modDialog` | HTTP 傳送、檔案選擇、訊息視窗（測試時替換） |
+| `modValidation` / `modText` / `modConfig` | 檢查、文字處理、設定 |
 
 ## 測試
 
-`pytest excel/tests` 會在 LibreOffice 上執行 VBA，和 `validation.py` 比較檢查結果，並用模擬的連線確認 SQL 的執行順序與 ROLLBACK。實際的 Excel、ODBC 與 Snowflake 連線不在測試範圍，需在公司電腦上以 stg 確認。
+`pytest excel/tests` 會在 LibreOffice 上執行 VBA，和 `validation.py` 比較檢查結果，並用模擬的 HTTP 回應確認請求內容、失敗處理與 PAT 的處理。**實際的 Excel、HTTP 傳送（MSXML）、公司 proxy、Snowflake 都不在測試範圍**，需在公司電腦上以 stg 確認。

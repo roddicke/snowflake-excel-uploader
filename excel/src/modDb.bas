@@ -1,69 +1,28 @@
 Attribute VB_Name = "modDb"
 Option Explicit
-' Snowflake への接続、置換更新、更新ログ (db.py と同じ処理)
+' 置換更新と更新ログ (db.py と同じ処理)
 
 Private Const CHUNK_ROWS As Long = 500
-Private Const EXEC_NO_RECORDS As Long = 129     ' adCmdText + adExecuteNoRecords
-Private Const COMMAND_TIMEOUT As Long = 600     ' 秒
-Private Const LOGIN_TIMEOUT As Long = 180       ' 秒 (ブラウザ認証の時間を含む)
+Private Const CHUNK_CHARS As Long = 300000      ' SQL 1 文の上限 1MB (UTF-8) を超えないようにする
 
-' 設定シートの接続情報で接続する
-Public Function Connect() As Object
-    Dim cn As Object, s As String, dsn As String, user As String, auth As String, pwd As String
-    dsn = Setting("DSN")
-    auth = LCase$(Setting("AUTHENTICATOR"))
-    user = Setting("UID")
-    If dsn <> "" Then
-        s = "DSN=" & dsn & ";"
-    Else
-        s = "Driver={" & RequiredSetting("DRIVER") & "};Server=" & RequiredSetting("SERVER") & ";"
-        user = RequiredSetting("UID")
-    End If
-    If user <> "" Then s = s & "uid=" & user & ";"
-    If auth <> "" Then s = s & "authenticator=" & auth & ";"
-    s = s & "Database=" & RequiredSetting("DATABASE") & ";Schema=" & RequiredSetting("SCHEMA") & ";"
-    If Setting("WAREHOUSE") <> "" Then s = s & "Warehouse=" & Setting("WAREHOUSE") & ";"
-    If Setting("ROLE") <> "" Then s = s & "Role=" & Setting("ROLE") & ";"
-    If auth = "snowflake" Or auth = "username_password_mfa" Then
-        ' パスワードは保存せず、接続のたびに入力してもらう
-        pwd = AskPassword(user)
-        If pwd = "" Then RaiseApp Msg("PASSWORD_EMPTY")
-        s = s & "pwd={" & Replace(pwd, "}", "}}") & "};"
-    End If
+' 後始末用。失敗しても処理を続け、元のエラーの詳細も残す
+Private Sub TryRun(ByVal sql As String)
+    Dim detail As String
+    On Error Resume Next
+    detail = gApiDetail
+    RunSql sql
+    gApiDetail = detail
+End Sub
 
-    Set cn = NewConnection()
-    cn.ConnectionTimeout = LOGIN_TIMEOUT
-    cn.CommandTimeout = COMMAND_TIMEOUT
-    cn.Open s
-    Set Connect = cn
+Public Function Scalar(ByVal sql As String) As String
+    Dim result As Collection
+    Set result = RunSql(sql)
+    If result.Count = 0 Then Exit Function
+    If Not IsNull(result(1)(1)) Then Scalar = CStr(result(1)(1))
 End Function
 
-Public Sub Disconnect(ByVal cn As Object)
-    On Error Resume Next
-    If Not cn Is Nothing Then cn.Close
-End Sub
-
-Private Sub Exec(ByVal cn As Object, ByVal sql As String)
-    cn.Execute sql, , EXEC_NO_RECORDS
-End Sub
-
-' 後始末用。失敗しても処理を続ける
-Private Sub TryExec(ByVal cn As Object, ByVal sql As String)
-    On Error Resume Next
-    cn.Execute sql, , EXEC_NO_RECORDS
-End Sub
-
-Public Function Scalar(ByVal cn As Object, ByVal sql As String) As String
-    Dim rs As Object
-    Set rs = cn.Execute(sql)
-    If Not rs.EOF Then
-        If Not IsNull(rs.Fields(0).Value) Then Scalar = CStr(rs.Fields(0).Value)
-    End If
-    rs.Close
-End Function
-
-Public Function CountRows(ByVal cn As Object, ByVal tableName As String) As Long
-    CountRows = CLng(Scalar(cn, "SELECT COUNT(*) FROM " & tableName))
+Public Function CountRows(ByVal tableName As String) As Long
+    CountRows = CLng(Scalar("SELECT COUNT(*) FROM " & tableName))
 End Function
 
 ' 識別子をダブルクォートで囲む
@@ -87,70 +46,92 @@ Private Function SystemValues() As String
 End Function
 
 ' テーブル全体を置換し、更新ログを登録する。成功時は登録件数を返す。
-' 1. 一時テーブル (セッション終了時に自動削除) に書き込む
-' 2. 同一トランザクション内で DELETE → INSERT ... SELECT → 件数確認 → ログ登録
-'    COMMIT 前に失敗した場合は ROLLBACK し、元のデータは削除されない。
-Public Function ReplaceTable(ByVal cn As Object, ByVal code As String, cols() As ColumnDef, ByVal nCols As Long, _
+' 1. 作業表に分割して書き込む (要求ごとにセッションが変わるため一時テーブルは使えない)
+' 2. 1 回の要求で BEGIN → DELETE → INSERT ... SELECT → 件数確認 → ログ登録 → COMMIT
+'    COMMIT 前に失敗した場合はセッション終了時に取り消され、元のデータは削除されない。
+Public Function ReplaceTable(ByVal code As String, cols() As ColumnDef, ByVal nCols As Long, _
                              values() As String, ByVal nRows As Long, _
                              ByVal fileName As String, ByVal comment As String) As Long
-    Dim target As String, temp As String, names As String, defs As String, exprs As String
-    Dim deleteSql As String, insertSql As String, loginUser As String
-    Dim k As Long, committing As Boolean, errNo As Long, errText As String
+    Dim target As String, workName As String, work As String, names As String, defs As String, exprs As String
+    Dim script(1 To 6) As String, loginUser As String, k As Long
+    Dim committing As Boolean, errNo As Long, errText As String
 
     target = MasterTable(code)
     Randomize
-    temp = SchemaPath() & "." & Q("TMP_" & code & "_" & Right$("0000000" & Hex$(CLng(Rnd * 2000000000#)), 8))
+    workName = "TMP_" & code & "_" & Format$(Now, "yyyymmddhhnnss") & "_" & Right$("0000000" & Hex$(CLng(Rnd * 2000000000#)), 8)
+    work = SchemaPath() & "." & Q(workName)
     For k = 1 To nCols
         names = names & IIf(k = 1, "", ", ") & Q(cols(k).DbName)
         defs = defs & IIf(k = 1, "", ", ") & Q(cols(k).DbName) & " VARCHAR"
         exprs = exprs & IIf(k = 1, "", ", ") & "COALESCE(" & Q(cols(k).DbName) & ", '')"
     Next k
-    deleteSql = "DELETE FROM " & target
-    insertSql = "INSERT INTO " & target & " (" & names & ", " & SystemColumns() & ")" & vbLf & _
-                "SELECT " & exprs & ", " & SystemValues() & vbLf & "FROM " & temp
-
-    loginUser = Scalar(cn, "SELECT CURRENT_USER()")
-    Exec cn, "CREATE TEMPORARY TABLE " & temp & " (" & defs & ")"
-    InsertRows cn, temp, names, nCols, values, nRows
 
     On Error GoTo Failed
-    Exec cn, "BEGIN"
-    Exec cn, deleteSql
-    Exec cn, insertSql
-    If CountRows(cn, target) <> nRows Then RaiseApp Msg("COUNT_MISMATCH")
-    Exec cn, LogInsertSql(target, fileName, nRows, loginUser, deleteSql & ";" & vbLf & insertSql & ";", comment)
-    committing = True
-    Exec cn, "COMMIT"
-    On Error GoTo 0
+    loginUser = Scalar("SELECT CURRENT_USER()")
+    RunSql "CREATE TRANSIENT TABLE " & work & " (" & defs & ") DATA_RETENTION_TIME_IN_DAYS = 0"
+    InsertRows work, names, nCols, values, nRows
 
-    TryExec cn, "DROP TABLE IF EXISTS " & temp
+    script(1) = "BEGIN TRANSACTION"
+    script(2) = "DELETE FROM " & target
+    script(3) = "INSERT INTO " & target & " (" & names & ", " & SystemColumns() & ")" & vbLf & _
+                "SELECT " & exprs & ", " & SystemValues() & vbLf & "FROM " & work
+    ' 件数が違えば 0 除算エラーになり、COMMIT まで進まない
+    script(4) = "SELECT 1 / IFF((SELECT COUNT(*) FROM " & target & ") = " & nRows & ", 1, 0)"
+    script(5) = LogInsertSql(target, fileName, nRows, loginUser, script(2) & ";" & vbLf & script(3) & ";", comment)
+    script(6) = "COMMIT"
+    committing = True
+    RunScript script
+    committing = False
+
+    TryRun "DROP TABLE IF EXISTS " & work
     ReplaceTable = nRows
     Exit Function
 Failed:
     errNo = Err.Number
     errText = Err.Description
-    TryExec cn, "ROLLBACK"
-    TryExec cn, "DROP TABLE IF EXISTS " & temp
-    If committing Then errText = Msg("COMMIT_UNKNOWN", errText)
-    Err.Raise errNo, IIf(committing, "Commit", "ReplaceTable"), errText
+    If committing And errNo <> ERR_REJECTED Then
+        ' 応答を受け取れなかった。更新ログに登録されていれば確定している
+        If IsLogged(workName) Then
+            TryRun "DROP TABLE IF EXISTS " & work
+            ReplaceTable = nRows
+            Exit Function
+        End If
+        Err.Raise errNo, "Commit", Msg("COMMIT_UNKNOWN", errText)
+    End If
+    TryRun "DROP TABLE IF EXISTS " & work
+    Err.Raise errNo, "ReplaceTable", errText
 End Function
 
-Private Sub InsertRows(ByVal cn As Object, ByVal temp As String, ByVal names As String, ByVal nCols As Long, _
+' 更新ログの SQL に作業表の名前 (毎回異なる) が残っているか
+Private Function IsLogged(ByVal workName As String) As Boolean
+    Dim detail As String
+    On Error Resume Next
+    detail = gApiDetail
+    IsLogged = (Scalar("SELECT COUNT(*) FROM " & RequiredSetting("LOG_TABLE") & _
+                       " WHERE CONTAINS(SQL_STATEMENT, " & SqlText(workName) & ")") = "1")
+    gApiDetail = detail
+End Function
+
+Private Sub InsertRows(ByVal work As String, ByVal names As String, ByVal nCols As Long, _
                        values() As String, ByVal nRows As Long)
-    Dim first As Long, last As Long, r As Long, k As Long, lines() As String, items() As String
+    Dim lines() As String, items() As String, r As Long, k As Long, n As Long, chars As Long
     ReDim items(1 To nCols)
-    For first = 1 To nRows Step CHUNK_ROWS
-        last = first + CHUNK_ROWS - 1
-        If last > nRows Then last = nRows
-        ReDim lines(first To last)
-        For r = first To last
-            For k = 1 To nCols
-                items(k) = SqlText(values(r, k))
-            Next k
-            lines(r) = "(" & Join(items, ", ") & ")"
-        Next r
-        Exec cn, "INSERT INTO " & temp & " (" & names & ") VALUES" & vbLf & Join(lines, "," & vbLf)
-    Next first
+    ReDim lines(1 To CHUNK_ROWS)
+    For r = 1 To nRows
+        For k = 1 To nCols
+            items(k) = SqlText(values(r, k))
+        Next k
+        n = n + 1
+        lines(n) = "(" & Join(items, ", ") & ")"
+        chars = chars + Len(lines(n))
+        If n = CHUNK_ROWS Or chars > CHUNK_CHARS Or r = nRows Then
+            ReDim Preserve lines(1 To n)
+            RunSql "INSERT INTO " & work & " (" & names & ") VALUES" & vbLf & Join(lines, "," & vbLf)
+            ReDim lines(1 To CHUNK_ROWS)
+            n = 0
+            chars = 0
+        End If
+    Next r
 End Sub
 
 ' 操作者の USERID は USERS.COMMENT、氏名と部門は社員表から取得する

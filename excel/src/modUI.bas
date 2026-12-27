@@ -59,7 +59,7 @@ End Function
 ' [更新実行] チェック後にファイルが変更されている可能性があるため、必ず読み直してチェックする
 Public Sub RunUpdate()
     Dim cols() As ColumnDef, nCols As Long, up As New UploadData, values() As String, rowNos() As Long
-    Dim cn As Object, path As String, code As String, current As Long, n As Long, text As String
+    Dim path As String, code As String, current As Long, n As Long, text As String
     Dim errSource As String
 
     On Error GoTo Failed
@@ -72,8 +72,7 @@ Public Sub RunUpdate()
     code = SelectedMaster()
 
     Application.StatusBar = Msg("CONNECTING")
-    Set cn = Connect()
-    current = CountRows(cn, MasterTable(code))
+    current = CountRows(MasterTable(code))
     text = Msg("CONFIRM", EnvName(), MasterTable(code), up.FileName, CStr(current), CStr(up.RowCount)) & _
            FileNameWarning(up.FileName, code)
     If Not Confirm(text) Then
@@ -82,21 +81,20 @@ Public Sub RunUpdate()
     End If
 
     Application.StatusBar = Msg("UPDATING")
-    n = ReplaceTable(cn, code, cols, nCols, values, up.RowCount, up.FileName, _
+    n = ReplaceTable(code, cols, nCols, values, up.RowCount, up.FileName, _
                      CleanText(CStr(shMain.Range("C8").Value)))
     text = Msg("UPDATED", CStr(shMain.Range("C4").Value), CStr(n))
     ShowStatus text
     shMain.Range("C8").Value = ""
     Notify text, vbInformation
 Done:
-    Disconnect cn
     Application.StatusBar = False
     Exit Sub
 Failed:
     errSource = Err.Source
     text = SafeError(Err.Description)
+    SaveDetail
     If errSource <> "Commit" Then text = Msg("UPDATE_FAILED", text)
-    Disconnect cn
     Application.StatusBar = False
     ShowStatus text
     Notify text, vbCritical
@@ -104,35 +102,32 @@ End Sub
 
 ' [更新履歴を取得]
 Public Sub FetchHistory()
-    Dim cn As Object, rs As Object, code As String, r As Long, k As Long, n As Long, text As String
-    Dim rows As Variant, out() As Variant, dateFrom As Date, dateTo As Date
+    Dim result As Collection, row As Variant, code As String, r As Long, k As Long, n As Long, text As String
+    Dim out() As Variant, dateFrom As Date, dateTo As Date
     On Error GoTo Failed
     code = MasterCodeOf(CStr(shLog.Range("C5").Value))     ' （すべて）の場合は ""
     dateFrom = DateCell("C3")
     dateTo = DateCell("C4")
     ClearBelow shLog, LOG_ROW, LOG_COLS + 1
     Application.StatusBar = Msg("CONNECTING")
-    Set cn = Connect()
-    Set rs = cn.Execute(LogSelectSql(dateFrom, dateTo, code))
-    If Not rs.EOF Then
-        rows = rs.GetRows()                                ' (列, 行)
-        n = UBound(rows, 2) + 1
+    Set result = RunSql(LogSelectSql(dateFrom, dateTo, code))
+    n = result.Count
+    If n > 0 Then
         ReDim out(1 To n, 1 To LOG_COLS)
-        For r = 1 To n
+        For Each row In result
+            r = r + 1
             For k = 1 To LOG_COLS
-                If Not IsNull(rows(k - 1, r - 1)) Then out(r, k) = CStr(rows(k - 1, r - 1))
+                If Not IsNull(row(k)) Then out(r, k) = CStr(row(k))
             Next k
-        Next r
+        Next row
         PutText shLog, LOG_ROW, 2, out, n, LOG_COLS
     End If
-    rs.Close
     shLog.Range("C6").Value = Msg("LOG_COUNT", CStr(n))
-    Disconnect cn
     Application.StatusBar = False
     Exit Sub
 Failed:
     text = Msg("LOG_FAILED", SafeError(Err.Description))
-    Disconnect cn
+    SaveDetail
     Application.StatusBar = False
     shLog.Range("C6").Value = text
     Notify text, vbCritical
@@ -166,41 +161,56 @@ End Sub
 
 ' [接続テスト] 参照だけを行い、データは変更しない
 Public Sub TestConnection()
-    Dim cn As Object, text As String, r As Long
+    Dim text As String, r As Long
     On Error GoTo Failed
     Application.StatusBar = Msg("CONNECTING")
-    Set cn = Connect()
-    text = Msg("TEST_USER", EnvName(), Scalar(cn, "SELECT CURRENT_USER()"), _
-               Scalar(cn, "SELECT CURRENT_ROLE()"), Scalar(cn, "SELECT CURRENT_WAREHOUSE()"))
+    text = Msg("TEST_USER", EnvName(), Scalar("SELECT CURRENT_USER()"), _
+               Scalar("SELECT CURRENT_ROLE()"), Scalar("SELECT CURRENT_WAREHOUSE()"))
     r = 2
     Do While CStr(shColumns.Cells(r, 10).Value) <> ""
-        text = text & vbLf & TestTable(cn, MasterTable(CStr(shColumns.Cells(r, 10).Value)), "")
+        text = text & vbLf & TestTable(MasterTable(CStr(shColumns.Cells(r, 10).Value)), "")
         r = r + 1
     Loop
-    text = text & vbLf & TestTable(cn, RequiredSetting("LOG_TABLE"), "")
-    text = text & vbLf & TestTable(cn, SF_USERS_VIEW, "")
-    text = text & vbLf & TestTable(cn, EMPLOYEE_TABLE, Msg("EMPLOYEE_LABEL"))
-    Disconnect cn
+    text = text & vbLf & TestTable(RequiredSetting("LOG_TABLE"), "")
+    text = text & vbLf & TestTable(SF_USERS_VIEW, "")
+    text = text & vbLf & TestTable(EMPLOYEE_TABLE, Msg("EMPLOYEE_LABEL"))
+    gApiDetail = ""
     Application.StatusBar = False
     Notify text, vbInformation
     Exit Sub
 Failed:
-    text = Msg("CONNECT_FAILED", SafeError(Err.Description))
-    Disconnect cn
+    text = Msg("CONNECT_FAILED", SafeError(Err.Description)) & vbLf & gApiDetail
     Application.StatusBar = False
     Notify text, vbCritical
 End Sub
 
-Private Function TestTable(ByVal cn As Object, ByVal tableName As String, ByVal label As String) As String
+Private Function TestTable(ByVal tableName As String, ByVal label As String) As String
     Dim dummy As String
     If label = "" Then label = tableName
     On Error GoTo Failed
-    dummy = Scalar(cn, "SELECT 1 FROM " & tableName & " LIMIT 1")
+    dummy = Scalar("SELECT 1 FROM " & tableName & " LIMIT 1")
     TestTable = "OK  " & label
     Exit Function
 Failed:
-    TestTable = "NG  " & label & ": " & SafeError(Err.Description)
+    TestTable = "NG  " & label & ": " & gApiDetail
 End Function
+
+' エラーの詳細は利用者の画面には出さず、管理者用の「設定」シートに残す
+Private Sub SaveDetail()
+    If gApiDetail = "" Then Exit Sub
+    shConfig.Range("B4").Value = Format$(Now, "yyyy/mm/dd hh:nn:ss") & "  " & gApiDetail
+    gApiDetail = ""
+End Sub
+
+' 管理者用シートの表示を切り替える (Alt+F8 から実行する。ボタンは置かない)
+Public Sub AdminSheets()
+    Dim state As Long
+    state = IIf(shConfig.Visible = xlSheetVisible, xlSheetVeryHidden, xlSheetVisible)
+    shConfig.Visible = state
+    shColumns.Visible = state
+    shMessages.Visible = state
+    If state = xlSheetVisible Then shConfig.Activate
+End Sub
 
 ' ---- 画面表示 ----------------------------------------------------------------
 

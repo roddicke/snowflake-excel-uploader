@@ -207,36 +207,11 @@ Public Function IsNumberText(ByVal s As String) As Boolean
     IsNumberText = (digits > 0 And dots <= 1)
 End Function
 
-' Snowflake の文字列リテラル。空白は NULL。
-' ASCII 以外は \uXXXX で書くため、ODBC や PC の文字コード設定で文字化けしない。
-' ? と { は ODBC がパラメータ等と誤解しないように同じくエスケープする。
+' Snowflake の文字列リテラル。空白は NULL
 Public Function SqlText(ByVal s As String) As String
-    Dim i As Long, c As Long, p() As String
     If Len(s) = 0 Then
         SqlText = "NULL"
-        Exit Function
+    Else
+        SqlText = "'" & Replace(Replace(s, "\", "\\"), "'", "''") & "'"
     End If
-    ReDim p(1 To Len(s))
-    For i = 1 To Len(s)
-        c = CodeOf(Mid$(s, i, 1))
-        Select Case c
-            Case 39
-                p(i) = "''"
-            Case 92
-                p(i) = "\\"
-            Case &HD800& To &HDFFF&
-                p(i) = Mid$(s, i, 1)         ' サロゲートペアはそのまま渡す
-            Case 63, 123, 125
-                p(i) = "\u" & Hex4(c)
-            Case 32 To 126
-                p(i) = Mid$(s, i, 1)
-            Case Else
-                p(i) = "\u" & Hex4(c)
-        End Select
-    Next i
-    SqlText = "'" & Join(p, "") & "'"
-End Function
-
-Private Function Hex4(ByVal c As Long) As String
-    Hex4 = LCase$(Right$("0000" & Hex$(c), 4))
 End Function

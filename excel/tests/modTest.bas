@@ -28,21 +28,35 @@ Failed:
     CheckAsText = "ERROR " & Err.Number & " " & Err.Description
 End Function
 
-Public Sub SetUp(ByVal answer As Boolean, ByVal failOn As String, ByVal rowsAfter As Long)
+Public Sub SetUp(ByVal answer As Boolean, ByVal failOn As String, ByVal failStatus As Long, ByVal failBody As String, _
+                 ByVal logged As String, ByVal pending As Long, ByVal folder As String, ByVal keyFile As String)
     gConfirm = answer
     gFailOn = failOn
-    gRows = rowsAfter
-    gSql = ""
-    gConnString = ""
+    gFailStatus = failStatus
+    gFailBody = failBody
+    gLogged = logged
+    gPending = pending
+    gFolder = folder
+    gKeyFile = keyFile
+    gHttp = ""
     gLast = ""
 End Sub
 
-Public Function SqlLog() As String
-    SqlLog = gSql
-End Function
+' OP2ON122 に n 行を登録する
+Public Sub InsertMany(ByVal n As Long)
+    Dim cols() As ColumnDef, nCols As Long, values() As String, r As Long, k As Long
+    nCols = LoadColumns("OP2ON122", cols)
+    ReDim values(1 To n, 1 To nCols)
+    For r = 1 To n
+        For k = 1 To nCols
+            values(r, k) = CStr(r)
+        Next k
+    Next r
+    ReplaceTable "OP2ON122", cols, nCols, values, n, "x.xlsx", ""
+End Sub
 
-Public Function ConnString() As String
-    ConnString = gConnString
+Public Function HttpLog() As String
+    HttpLog = gHttp
 End Function
 
 Public Function LastMessage() As String

@@ -3,7 +3,7 @@
     pip install pytest pandas openpyxl xlsxwriter olefile oletools
     pytest excel/tests        (LibreOffice と python3-uno が必要。無ければスキップ)
 
-Excel 本体と ODBC ドライバは使わないため、実機での確認は別途必要。
+Excel 本体・HTTP 通信・Snowflake は使わないため、実機での確認は別途必要。
 """
 import datetime as dt
 import io
@@ -41,22 +41,18 @@ needs_libreoffice = pytest.mark.skipif(not _has_uno(), reason="LibreOffice / pyt
 
 @pytest.fixture(scope="module")
 def workbook(tmp_path_factory):
-    """DB 接続とダイアログだけを偽物に差し替えたブック。"""
+    """HTTP 通信とダイアログだけを偽物に差し替えたブック。"""
     src = HERE.parent / "src"
     # AutomationSecurity は LibreOffice に無いプロパティのため、テスト時だけ除く
     validation = "".join(line for line in (src / "modValidation.bas").read_text("utf-8").splitlines(True)
                          if "AutomationSecurity" not in line)
-    # LibreOffice では Open / Close という名前のメソッドを定義できないため、偽物側の名前に合わせる
-    fake_calls = {name: re.sub(r"\b(cn|rs)\.(Open|Close)\b", r"\1.\2Fake", (src / f"{name}.bas").read_text("utf-8"))
-                  for name in ("modDb", "modUI")}
     path = tmp_path_factory.mktemp("wb") / "tool.xlsm"
     build.build_workbook(
         path,
-        {**fake_calls, "modValidation": validation,
-         "modConnection": (HERE / "fake_connection.bas").read_text("utf-8"),
+        {"modValidation": validation,
+         "modPlatform": (HERE / "fake_platform.bas").read_text("utf-8"),
          "modDialog": (HERE / "fake_dialog.bas").read_text("utf-8"),
-         "modTest": (HERE / "modTest.bas").read_text("utf-8")},
-        {n: (HERE / f"{n}.cls").read_text("utf-8") for n in ("FakeConnection", "FakeRecordset", "FakeField")})
+         "modTest": (HERE / "modTest.bas").read_text("utf-8")})
     return path
 
 
@@ -143,82 +139,165 @@ def test_stricter_than_streamlit(workbook, tmp_path):
     assert parse(text)[1] == [["2", "参照可能フラグ", "数字項目に文字は入力できません: 「１」"]]
 
 
-def update_steps(path, *, answer=True, fail_on="", rows_after=2, env="stg", comment="it's 確認"):
-    return [["set", "設定", "B3", env],
-            ["set", "設定", "B8", "x.snowflakecomputing.com"], ["set", "設定", "C8", "x.snowflakecomputing.com"],
-            ["set", "設定", "B9", "taro"], ["set", "設定", "C9", "taro"],
-            ["call", "modTest.SetUp", answer, fail_on, rows_after],
-            ["call", "modUI.CheckFile", str(path)],
-            ["set", "マスタ更新", "C8", comment],
-            ["call", "modUI.RunUpdate"],
-            ["call", "modTest.SqlLog"], ["call", "modTest.LastMessage"], ["get", "マスタ更新", "C7"],
-            ["call", "modTest.ConnString"]]
-
-
-def run_update(workbook, path, **kw):
-    out = run(workbook, update_steps(path, **kw))
-    return [s for s in out[-4].split("\x1e") if s], out[-3], out[-2], out[-1]
-
-
+KEY = "eyJ-dummy-access-key-for-test.0123456789"
+SERVER = "https://My_Org-acc.snowflakecomputing.com/"
 OK125 = next(MANUAL.glob("OK01_*OP2ON125*"))
+FINAL = "BEGIN TRANSACTION"
 
 
-def verbs(sqls):
-    return [s.split()[0] for s in sqls]
+@pytest.fixture
+def key(tmp_path):
+    """(保存先フォルダ, 受け取ったキーのファイル)。BOM と改行が付いていても読めること。"""
+    source = tmp_path / "received.txt"
+    source.write_text(KEY + "\n", encoding="utf-8-sig")
+    return str(tmp_path / "store") + "/", str(source)
+
+
+def setup_steps(key, *, answer=True, fail_on="", status=0, body="", logged="0", pending=0, env="stg", server=SERVER):
+    return [["set", "設定", "B3", env],
+            *[["set", "設定", c, server] for c in ("B6", "C6")],
+            *[["set", "設定", c, "WH_X"] for c in ("B8", "C8")],
+            ["call", "modTest.SetUp", answer, fail_on, status, body, logged, pending, *key]]
+
+
+def requests(log):
+    out = []
+    for item in filter(None, log.split("\x1e")):
+        method, url, access_key, body = item.split("\x1f")
+        assert body.isascii() and access_key == KEY and KEY not in url + body
+        assert url.startswith("https://my-org-acc.snowflakecomputing.com/api/v2/statements")
+        out.append((method, url.split("/statements")[1], json.loads(body) if body else None))
+    return out
+
+
+def run_update(workbook, key, path=OK125, comment="it's 確認 \\ 𠮷", **kw):
+    out = run(workbook, setup_steps(key, **kw) + [
+        ["call", "modUI.CheckFile", str(path)],
+        ["set", "マスタ更新", "C8", comment],
+        ["call", "modUI.RunUpdate"],
+        ["call", "modTest.HttpLog"], ["call", "modTest.LastMessage"], ["get", "マスタ更新", "C7"], ["get", "設定", "B4"]])
+    log, message, status, detail = out[-4:]
+    assert KEY not in message + status + detail and "OP1AT002" not in message + status + detail
+    reqs = requests(log)
+    return reqs, [b["statement"] for _, _, b in reqs if b], message, status, detail
+
+
+def test_settings_rows():
+    """上のテストが使う設定シートの行番号。"""
+    assert [c[0] for c in build.CONNECTION] == ["SERVER", "ROLE", "WAREHOUSE"]
 
 
 @needs_libreoffice
-def test_update_runs_in_transaction(workbook):
-    sqls, message, status, conn = run_update(workbook, OK125)
-    assert verbs(sqls) == ["SELECT", "SELECT", "CREATE", "INSERT", "BEGIN", "DELETE", "INSERT", "SELECT", "INSERT",
-                           "COMMIT", "DROP", "<CLOSE>"]
-    assert sqls[5] == "DELETE FROM STG_NSDWH.PUBLIC_HONSYATEST.OP2ON125"
-    assert "2 件で更新しました" in message and message == status
-    assert "authenticator=externalbrowser" in conn and "pwd" not in conn
-    assert all(s.isascii() for s in sqls)
-    assert not any("NSDWH.PUBLIC.OP2ON" in s for s in sqls)          # stg から本番を更新しない
-    logged = re.search(r"DELETE FROM.*?FROM STG_NSDWH", sqls[8], re.S)
+def test_update_runs_in_one_request(workbook, key):
+    reqs, sqls, message, status, detail = run_update(workbook, key)
+    assert [s.split()[0] for s in sqls] == ["SELECT", "SELECT", "CREATE", "INSERT", "BEGIN", "DROP"]
+    assert sqls[2].startswith("CREATE TRANSIENT TABLE STG_NSDWH.PUBLIC_HONSYATEST.")
+    body = reqs[4][2]
+    final = body["statement"].split(";\n")
+    assert final[0] == "BEGIN TRANSACTION" and final[-1] == "COMMIT"
+    assert final[1] == "DELETE FROM STG_NSDWH.PUBLIC_HONSYATEST.OP2ON125"
+    assert final[3].startswith("SELECT 1 / IFF(") and " = 2, 1, 0)" in final[3]
+    assert body["parameters"] == {"MULTI_STATEMENT_COUNT": "6"}
+    assert body["warehouse"] == "WH_X" and "role" not in body and body["database"] == "STG_NSDWH"
+    assert all("parameters" not in b for _, _, b in reqs if b is not body)
+    assert "'it''s 確認 \\\\ 𠮷'" in body["statement"]
+    assert not any(" NSDWH.PUBLIC.OP2ON" in s for s in sqls)          # stg から本番を更新しない
+    logged = re.search(r"'DELETE FROM.*?;'", body["statement"], re.S)
     assert logged and "OP1AT002" not in logged[0]
+    assert "2 件で更新しました" in message and message == status and detail == ""
 
 
 @needs_libreoffice
-def test_update_prd_target(workbook):
-    sqls, *_ = run_update(workbook, OK125, env="prd")
-    assert sqls[5] == "DELETE FROM NSDWH.PUBLIC.OP2ON125"
-    assert "INSERT INTO ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT" in sqls[8]
+def test_update_prd_target(workbook, key):
+    _, sqls, *_ = run_update(workbook, key, env="prd")
+    assert "DELETE FROM NSDWH.PUBLIC.OP2ON125;" in sqls[4]
+    assert "INSERT INTO ADMIN_OBJECTS.PUBLIC.HONSYA_AUDIT" in sqls[4]
 
 
 @needs_libreoffice
-def test_failures_roll_back(workbook):
-    for fail_on, rows_after in [("INSERT INTO STG_NSDWH.PUBLIC_HONSYATEST.HONSYA_AUDIT", 2),
-                                ("INSERT INTO STG_NSDWH.PUBLIC_HONSYATEST.OP2ON125", 2), ("", 1)]:
-        sqls, message, status, _ = run_update(workbook, OK125, fail_on=fail_on, rows_after=rows_after)
-        assert "ROLLBACK" in sqls and "COMMIT" not in sqls and sqls[-1] == "<CLOSE>"
-        assert "データは変更されていません" in message and "OP1AT002" not in message + status
+def test_slow_update_is_polled(workbook, key):
+    reqs, _, message, *_ = run_update(workbook, key, pending=3)
+    assert [r[1] for r in reqs if r[0] == "GET"] == ["/h-multi"] * 3
+    assert "2 件で更新しました" in message
+
+
+def failure(code, message):
+    return json.dumps({"code": code, "message": message, "sqlState": "42501", "statementHandle": "h"})
 
 
 @needs_libreoffice
-def test_commit_error_does_not_claim_unchanged(workbook):
-    _, message, *_ = run_update(workbook, OK125, fail_on="COMMIT")
-    assert "結果を確認してください" in message and "変更されていません" not in message
+def test_rejected_update_reports_unchanged(workbook, key):
+    for fail_on, code, want in [
+            (FINAL, "003001", "番号: 003001"), (FINAL, "100051", "件数が"), ("CREATE TRANSIENT", "003001", "番号: 003001")]:
+        reqs, sqls, message, status, detail = run_update(
+            workbook, key, fail_on=fail_on, status=422,
+            body=failure(code, "Insufficient privileges on 'NSDWH.PUBLIC.OP1AT002'"))
+        assert sqls[-1].startswith("DROP TABLE IF EXISTS")
+        assert "データは変更されていません" in message and want in message and message == status
+        assert "privileges" not in message                              # 権限の話は利用者に見せない
+        assert "Insufficient privileges on '***'" in detail
 
 
 @needs_libreoffice
-def test_cancel_and_invalid_file_change_nothing(workbook):
-    sqls, *_ = run_update(workbook, OK125, answer=False)
-    assert verbs(sqls) == ["SELECT", "<CLOSE>"]
-    sqls, message, *_ = run_update(workbook, next(MANUAL.glob("NG03*")))
-    assert sqls == [] and "エラーが 1 件" in message
+def test_lost_response_is_checked_against_log(workbook, key):
+    for kw in ({"status": 0}, {"status": 504, "body": "<html>"}, {"fail_on": "/h-multi", "pending": 1, "status": 401}):
+        kw = {"fail_on": FINAL, **kw}
+        _, sqls, message, *_ = run_update(workbook, key, logged="1", **kw)
+        assert "2 件で更新しました" in message, kw
+        _, sqls, message, *_ = run_update(workbook, key, logged="0", **kw)
+        assert "結果を確認してください" in message and "変更されていません" not in message, kw
+        assert not sqls[-1].startswith("DROP")
 
 
 @needs_libreoffice
-def test_history_and_connection_test(workbook):
-    out = run(workbook, update_steps(OK125)[:6] + [
-        ["call", "modUI.FetchHistory"], ["get", "更新履歴", "C6"], ["get", "更新履歴", "B11"], ["get", "更新履歴", "E11"],
-        ["get", "更新履歴", "L11"], ["call", "modTest.SqlLog"],
-        ["call", "modUI.TestConnection"], ["call", "modTest.LastMessage"]])
-    assert out[7:11] == ["2 件", "v0", "1468", "=1+1"]
-    assert "BETWEEN TO_DATE('" in out[11] and "TARGET_TABLE =" not in out[11]
+def test_cancel_and_invalid_file_change_nothing(workbook, key):
+    _, sqls, *_ = run_update(workbook, key, answer=False)
+    assert len(sqls) == 1 and sqls[0].startswith("SELECT COUNT(*)")
+    reqs, _, message, *_ = run_update(workbook, key, next(MANUAL.glob("NG03_*")))
+    assert reqs == [] and "エラーが" in message
+
+
+@needs_libreoffice
+def test_access_key(workbook, key, tmp_path):
+    folder, source = key
+    run_update(workbook, key)
+    stored = Path(folder) / "stg.key"
+    assert stored.read_text().strip() == KEY
+    # 登録後は受け取ったファイルが無くても使える。401 のときは再登録を案内する
+    *_, message, _, _ = run_update(workbook, (folder, ""), fail_on="SELECT", status=401, body=failure("390318", "expired"))
+    assert "アクセスキー登録" in message
+    # 登録を取り消した場合、内容が不正な場合は通信しない
+    bad = tmp_path / "bad.txt"
+    bad.write_text("abc")
+    for source in ("", str(bad)):
+        reqs, _, message, *_ = run_update(workbook, (str(tmp_path / "none") + "/", source))
+        assert reqs == [] and "アクセスキー" in message
+
+
+@needs_libreoffice
+def test_key_is_only_sent_to_snowflake(workbook, key):
+    for server in ("", "example.com", "example.com/x.snowflakecomputing.com", "evil.com#.snowflakecomputing.com"):
+        reqs, _, message, *_ = run_update(workbook, key, server=server)
+        assert reqs == [] and "管理者" in message, server
+
+
+@needs_libreoffice
+def test_large_file_is_split(workbook, key):
+    out = run(workbook, setup_steps(key) + [
+        ["call", "modTest.InsertMany", 1300], ["call", "modTest.HttpLog"]])
+    inserts = [b["statement"] for _, _, b in requests(out[-1]) if b["statement"].startswith("INSERT INTO STG")]
+    assert [s.count("\n(") for s in inserts] == [500, 500, 300]
+
+
+@needs_libreoffice
+def test_history_and_connection_test(workbook, key):
+    out = run(workbook, setup_steps(key) + [
+        ["call", "modUI.FetchHistory"], *[["get", "更新履歴", c] for c in ("C6", "B11", "B12", "D11", "E11", "G11", "J11", "L11")],
+        ["call", "modTest.HttpLog"], ["call", "modUI.TestConnection"], ["call", "modTest.LastMessage"]])
+    assert out[-11:-3] == ["2 件", "first", "second", "【x】.xlsx", "1468", "", 'a\nb "q" c\\d', "=1+1"]
+    reqs = requests(out[-3])
+    assert "BETWEEN TO_DATE('" in reqs[0][2]["statement"] and "TARGET_TABLE =" not in reqs[0][2]["statement"]
+    assert [r[1] for r in reqs] == ["", "/h-log?partition=1"]
     assert out[-1].count("OK  ") == 8 and "OP1AT002" not in out[-1]
 
 
@@ -236,10 +315,14 @@ def test_vba_project_is_wellformed(tmp_path):
         assert bytes(raw) == vba_project._module_source(m)
 
 
-def test_employee_table_not_on_any_sheet(tmp_path):
+def test_sheets_shown_to_users(tmp_path):
     path = tmp_path / "t.xlsm"
     build.build_workbook(path)
-    for ws in openpyxl.load_workbook(path).worksheets:
+    wb = openpyxl.load_workbook(path)
+    assert [ws.title for ws in wb.worksheets if ws.sheet_state == "visible"] == ["マスタ更新", "プレビュー", "更新履歴"]
+    assert {ws.sheet_state for ws in wb.worksheets} == {"visible", "veryHidden"}
+    assert [wb["設定"].cell(r, c).value for r in (6, 7, 8) for c in (2, 3)] == [None] * 6   # 接続情報は配布元に含めない
+    for ws in wb.worksheets:
         for row in ws.iter_rows(values_only=True):
             assert not any("OP1AT002" in str(v) for v in row)
 

@@ -25,7 +25,8 @@ SHEETS = [  # (シート名, VBA のオブジェクト名)
     ("マスタ更新", "shMain"), ("プレビュー", "shPreview"), ("更新履歴", "shLog"),
     ("設定", "shConfig"), ("列定義", "shColumns"), ("メッセージ", "shMessages"),
 ]
-CODE_MODULES = ["modUI", "modConfig", "modText", "modValidation", "modDb", "modConnection", "modDialog"]
+CODE_MODULES = ["modUI", "modConfig", "modText", "modValidation", "modDb", "modApi", "modJson", "modAccessKey",
+                "modPlatform", "modDialog"]
 CLASS_MODULES = ["UploadData"]
 
 KIND_TEXT = {"digits": "数字のみ", "text": "文字（数字のみ不可）", "code": "英数字・_・-", "free": "自由"}
@@ -69,10 +70,20 @@ MESSAGES = {
     "DATE_INVALID": "登録日には日付を入力してください。",
     "ENV_INVALID": "「設定」シートの環境は stg または prd にしてください。",
     "SETTING_MISSING": "「設定」シートに {1} の行がありません。",
-    "SETTING_EMPTY": "「設定」シートの {1}（{2}）が未入力です。",
+    "SETTING_EMPTY": "初期設定が完了していません（{1} / {2}）。管理者に連絡してください。",
     "MASTER_UNKNOWN": "マスタを選択してください: {1}",
-    "PASSWORD_PROMPT": "{1} のパスワードを入力してください（保存されません。入力内容は画面に表示されます）",
-    "PASSWORD_EMPTY": "パスワードが入力されていません。",
+    "KEY_PICK": "管理者から受け取ったアクセスキーのファイルを選択",
+    "KEY_FIRST": "この PC での初回利用です。次の画面で、管理者から受け取ったアクセスキーのファイル（.txt）を選択してください。",
+    "KEY_NONE": "アクセスキーが登録されていません。",
+    "KEY_BAD": "アクセスキーのファイルの内容が正しくありません。管理者に連絡してください。",
+    "KEY_SAVED": "アクセスキーを登録しました。受け取ったファイルは削除してください。",
+    "KEY_REJECTED": "アクセスキーが無効か、有効期限が切れています。管理者から新しいアクセスキーを受け取り、「アクセスキー登録」を実行してください。",
+    "KEY_FOLDER": "アクセスキーの保存先が見つかりません。管理者に連絡してください。",
+    "ACCESS_REFUSED": "サーバに接続を拒否されました。管理者に連絡してください。",
+    "NETWORK_ERROR": "サーバに接続できません。ネットワークを確認してください。",
+    "API_ERROR": "サーバでエラーが発生しました。管理者に連絡してください（番号: {1}）。",
+    "BAD_RESPONSE": "サーバの応答を読み取れません。管理者に連絡してください。",
+    "SERVER_INVALID": "接続先の設定が正しくありません。管理者に連絡してください。",
     "CONNECT_FAILED": "接続に失敗しました: {1}",
     "TEST_USER": "[{1}] 接続OK\\nユーザ: {2}\\nロール: {3}\\nウェアハウス: {4}\\n",
     "EMPLOYEE_LABEL": "社員情報（更新ログ用）",
@@ -80,17 +91,13 @@ MESSAGES = {
 
 # (キー, 既定値, 説明)。接続先の情報は未確定のため空欄にしておく
 CONNECTION = [
-    ("DSN", "", "ODBC データソース名。使う場合は DRIVER / SERVER は不要"),
-    ("DRIVER", "SnowflakeDSIIDriver", "ODBC ドライバ名（「ODBC データソース」の「ドライバー」タブで確認）"),
     ("SERVER", "", "【要入力】<アカウント識別子>.snowflakecomputing.com"),
-    ("UID", "", "【要入力】Snowflake のログイン名（利用者ごと）"),
-    ("AUTHENTICATOR", "externalbrowser", "externalbrowser = SSO / snowflake = パスワード / username_password_mfa = MFA"),
-    ("ROLE", "", "空欄の場合はユーザの既定ロール"),
-    ("WAREHOUSE", "", "空欄の場合はユーザの既定ウェアハウス"),
+    ("ROLE", "", "空欄の場合はユーザの既定ロール（大文字・小文字を区別）"),
+    ("WAREHOUSE", "", "空欄の場合はユーザの既定ウェアハウス（大文字・小文字を区別）"),
 ]
 LOCATIONS = [
-    ("DATABASE", "5 マスタと一時テーブルのデータベース"),
-    ("SCHEMA", "5 マスタと一時テーブルのスキーマ"),
+    ("DATABASE", "5 マスタと作業表のデータベース"),
+    ("SCHEMA", "5 マスタと作業表のスキーマ"),
     ("LOG_TABLE", "更新ログ表"),
 ]
 LOG_HEADERS = ["LOG_ID", "TARGET_TABLE", "FILE_NAME", "ROW_COUNT", "SF_LOGIN_USER", "EMP_USER_ID", "EMP_NAME",
@@ -187,6 +194,8 @@ def _main_sheet(ws, f) -> None:
     ws.set_row(7, 36)
     ws.insert_button("B10", {"macro": "SelectAndCheck", "caption": "① ファイル選択・チェック", "width": 220, "height": 34})
     ws.insert_button("C10", {"macro": "RunUpdate", "caption": "② 更新実行", "width": 160, "height": 34, "x_offset": 100})
+    ws.insert_button("D10", {"macro": "RegisterAccessKey", "caption": "アクセスキー登録", "width": 140, "height": 26,
+                             "x_offset": 340, "y_offset": 4})
     ws.write("B13", "エラー一覧", f["label"])
     ws.write_row("B14", ["行", "項目", "内容"], f["head"])
     ws.freeze_panes(14, 0)
@@ -227,6 +236,8 @@ def _config_sheet(ws, f) -> None:
     ws.write("B3", config.ENV, f["input"])
     ws.data_validation("B3", {"validate": "list", "source": list(config.ENVIRONMENTS)})
     ws.write("C3", "stg = テスト環境 / prd = 本番。ここを変えるだけで更新先が切り替わります", f["note"])
+    ws.write("A4", "直近のエラー", f["label"])
+    ws.write("B4", "", f["input"])
     ws.write_row("A5", ["キー", "stg", "prd", "説明"], f["head"])
     r = 5
     for key, default, note in CONNECTION:
@@ -239,10 +250,10 @@ def _config_sheet(ws, f) -> None:
         ws.write_row(r, 1, [config.ENVIRONMENTS[e][key] for e in ("stg", "prd")], f["input"])
         ws.write(r, 3, note, f["note"])
         r += 1
-    ws.data_validation("B10:C10", {"validate": "list", "source": ["externalbrowser", "snowflake", "username_password_mfa"],
-                                   "error_type": "warning"})
     ws.insert_button(r + 1, 0, {"macro": "TestConnection", "caption": "接続テスト", "width": 140, "height": 30})
     ws.write(r + 1, 1, "接続と、必要な表を参照できるかを確認します（データは変更しません）", f["note"])
+    ws.write(r + 3, 0, "管理者用のシートです。配布前に Alt+F8 → AdminSheets で隠してください", f["note"])
+    ws.very_hidden()
 
 
 def _columns_sheet(ws, f) -> None:
@@ -265,6 +276,7 @@ def _columns_sheet(ws, f) -> None:
         ws.write_row(i, 9, [m.code, m.display_name], f["cell"])
     ws.write(len(config.MASTERS) + 1, 10, ALL_MASTERS, f["cell"])  # 更新履歴のドロップダウン用
     ws.freeze_panes(1, 0)
+    ws.very_hidden()
 
 
 def _messages_sheet(ws, f) -> None:
@@ -273,7 +285,7 @@ def _messages_sheet(ws, f) -> None:
     ws.write_row("A1", ["キー", "文言"], f["head"])
     for i, (key, text) in enumerate(MESSAGES.items(), start=1):
         ws.write_row(i, 0, [key, text], f["cell"])
-    ws.hide()
+    ws.very_hidden()
 
 
 def main() -> None:
